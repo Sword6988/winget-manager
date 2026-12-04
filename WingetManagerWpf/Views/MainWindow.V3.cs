@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Models;
@@ -15,7 +17,7 @@ namespace WingetManagerWpf.Views
 {
     /// <summary>
     /// v3「清单工作台」的外壳逻辑：命令条分段筛选、视图三态、浮动选择条、
-    /// 撤销与 Toast、⋯ 溢出菜单、状态条与日志抽屉。
+    /// 撤销与 Toast、⋯ 溢出菜单、状态条（含警告徽章与日志文件入口）。
     /// <para>
     /// 单独拆一个 partial 文件，是为了让 <c>MainWindow.xaml.cs</c> 里那些
     /// 列表渲染 / 吸顶头 / 窗口外壳的既有逻辑保持原样——这次改版只是「换外壳」，
@@ -27,7 +29,24 @@ namespace WingetManagerWpf.Views
         private readonly Dictionary<string, ToggleButton> _segByCategory =
             new Dictionary<string, ToggleButton>(StringComparer.Ordinal);
 
+        /// <summary>分组分段器里的计数文字（刷新时只改这一个 TextBlock，不重建内容树）。</summary>
+        private readonly Dictionary<string, TextBlock> _segCountText =
+            new Dictionary<string, TextBlock>(StringComparer.Ordinal);
+
         private readonly List<ToggleButton> _viewButtons = new List<ToggleButton>();
+
+        /// <summary>选择条当前是否可见（用于「只在状态翻转时播一次入场动效」）。</summary>
+        private bool _selectionBarShown;
+
+        /// <summary>
+        /// 本轮扫描期间累计的警告/错误条数（v6：日志面板移出界面后，徽章不再从面板取数，
+        /// 改为直接订阅 <see cref="AppLogger.LogEmitted"/> 累加；每次开扫清零）。
+        /// 日志事件来自任意线程，所以计数与「已排队刷新」标志都放在锁里。
+        /// </summary>
+        private readonly object _logCountSync = new object();
+        private int _warnCount;
+        private int _errorCount;
+        private bool _statusChromePending;
 
         private ListViewMode _viewMode = ListViewMode.All;
 
@@ -46,14 +65,12 @@ namespace WingetManagerWpf.Views
         private void InitV3Chrome()
         {
             MoreButton.ToolTip = "更多操作";
-            LogToggleButton.ToolTip = "展开运行日志（Ctrl L）";
 
             MoreButton.Click += OnMoreClick;
-            LogToggleButton.Click += delegate { SetLogDrawerVisible(!IsLogDrawerVisible()); };
-            LogBadgeButton.Click += delegate { SetLogDrawerVisible(!IsLogDrawerVisible()); };
-            StatusLabel.MouseLeftButtonUp += delegate { SetLogDrawerVisible(!IsLogDrawerVisible()); };
+            // 日志已移出界面（v6）：徽章与状态文案只做「打开日志文件」的入口
+            LogBadgeButton.Click += delegate { OpenLogFile(); };
+            StatusLabel.MouseLeftButtonUp += delegate { OpenLogFile(); };
             ToastActionButton.Click += OnToastActionClick;
-            LogPanel.EntriesChanged += delegate { UpdateStatusChrome(); };
 
             DataDirText.Text = ShortenPath(AppPaths.DataDir);
             DataDirText.ToolTip = AppPaths.DataDir;
@@ -88,6 +105,7 @@ namespace WingetManagerWpf.Views
         {
             CategoryHost.Children.Clear();
             _segByCategory.Clear();
+            _segCountText.Clear();
 
             AddSegment(string.Empty, Strings.CategoryAll);
             for (int i = 0; i < Groups.Order.Length; i++)
@@ -98,6 +116,12 @@ namespace WingetManagerWpf.Views
             UpdateSegments();
         }
 
+        /// <summary>
+        /// 加一枚分段。内容是「标签 + 计数」两个 TextBlock：
+        /// v5 之前计数和标签拼在同一个字符串里（"全部 181"），两者同色同重，
+        /// 扫读时分不清哪个是名字、哪个是数量；拆开之后计数走 62% 透明度，
+        /// 视觉上退成「附注」，标签才是主语。
+        /// </summary>
         private void AddSegment(string category, string label)
         {
             var button = new ToggleButton();
@@ -106,7 +130,22 @@ namespace WingetManagerWpf.Views
                 button.Style = (Style)TryFindResource("Button.Segment");
             }
 
-            button.Content = label;
+            var content = new StackPanel();
+            content.Orientation = Orientation.Horizontal;
+
+            var text = new TextBlock();
+            text.Text = label;
+            text.VerticalAlignment = VerticalAlignment.Center;
+            content.Children.Add(text);
+
+            var count = new TextBlock();
+            count.Margin = new Thickness(5, 0, 0, 0);
+            count.VerticalAlignment = VerticalAlignment.Center;
+            count.FontWeight = FontWeights.SemiBold;
+            count.Opacity = 0.62;
+            content.Children.Add(count);
+
+            button.Content = content;
             button.Margin = new Thickness(0, 0, 1, 0);
             button.VerticalAlignment = VerticalAlignment.Center;
             button.Tag = category;
@@ -123,6 +162,7 @@ namespace WingetManagerWpf.Views
 
             CategoryHost.Children.Add(button);
             _segByCategory[category] = button;
+            _segCountText[category] = count;
         }
 
         private void BuildViewSegments()
@@ -174,8 +214,11 @@ namespace WingetManagerWpf.Views
                     pair.Value.IsChecked = active;
                 }
 
-                string label = pair.Key.Length == 0 ? Strings.CategoryAll : pair.Key;
-                pair.Value.Content = label + " " + CountFacet(pair.Key).ToString();
+                TextBlock count;
+                if (_segCountText.TryGetValue(pair.Key, out count))
+                {
+                    count.Text = CountFacet(pair.Key).ToString();
+                }
             }
         }
 
@@ -281,7 +324,18 @@ namespace WingetManagerWpf.Views
             int total = _vm.SelectedCount;
             bool show = total > 0 && _vm.State != ViewState.Scanning;
 
-            SelectionBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            // 只在「隐藏 → 显示」这一下播入场动效：本方法会在每次勾选/搜索/刷新时被调用，
+            // 无条件播动画会让浮层一直在抖
+            if (show != _selectionBarShown)
+            {
+                _selectionBarShown = show;
+                SelectionBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+
+                if (show)
+                {
+                    AnimateSlideIn(SelectionBar, 10);
+                }
+            }
 
             // 末行被压住的问题：选择条可见时给列表补 64px。
             // 用「内容底部外边距」而不是 ScrollViewer.Padding —— 外边距一定计入滚动范围，
@@ -374,7 +428,9 @@ namespace WingetManagerWpf.Views
                 _vm.CheckedMap[pair.Key] = pair.Value;
             }
 
-            _vm.RefreshCounts();
+            // 撤销是「绕过 ViewModel 直接改表」，必须显式提交才算真的变了：
+            // 否则计数会跟着变、文件却不会落盘，退出再进勾选又回去了
+            _vm.CommitSelectionChange();
             _vm.FlushSelection();
             ScheduleRelayout();
             UpdateSelectionBar();
@@ -400,8 +456,56 @@ namespace WingetManagerWpf.Views
             }
 
             ToastBar.Visibility = Visibility.Visible;
+            AnimateSlideIn(ToastBar, 8);
+
             _toastTimer.Stop();
             _toastTimer.Start();
+        }
+
+        /// <summary>
+        /// 浮层入场：淡入 + 上移 8~10px，140ms 缓出。
+        /// <para>
+        /// 只动 Opacity 与 TranslateTransform.Y —— 两个属性都在合成层，不触发布局重排，
+        /// 长列表滚到一半时弹 Toast 也不会掉帧。位移取 8~10px 而不是 20px：
+        /// 这是「从下方浮出来」的暗示，不是「飞进来」的表演。
+        /// </para>
+        /// <para>
+        /// 系统关闭了窗口动画（性能选项 / 远程桌面 / 辅助功能里的「减少动画」）时
+        /// <see cref="SystemParameters.ClientAreaAnimation"/> 为 false，此时直接落到终态，
+        /// 不给前庭敏感用户抛动效。
+        /// </para>
+        /// </summary>
+        private static void AnimateSlideIn(FrameworkElement element, double fromOffsetY)
+        {
+            if (element == null)
+            {
+                return;
+            }
+
+            var transform = element.RenderTransform as TranslateTransform;
+            if (transform == null)
+            {
+                transform = new TranslateTransform();
+                element.RenderTransform = transform;
+            }
+
+            element.BeginAnimation(UIElement.OpacityProperty, null);
+            transform.BeginAnimation(TranslateTransform.YProperty, null);
+
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                element.Opacity = 1;
+                transform.Y = 0;
+                return;
+            }
+
+            var fade = new DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(140)));
+            fade.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            element.BeginAnimation(UIElement.OpacityProperty, fade);
+
+            var slide = new DoubleAnimation(fromOffsetY, 0, new Duration(TimeSpan.FromMilliseconds(170)));
+            slide.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            transform.BeginAnimation(TranslateTransform.YProperty, slide);
         }
 
         private void HideToast()
@@ -440,24 +544,14 @@ namespace WingetManagerWpf.Views
             menu.Placement = PlacementMode.Bottom;
 
             AddMenuItem(menu, "勾选当前视图全部（Ctrl A）", delegate { SelectAllVisible(); });
-            AddMenuItem(menu, "全不选（Ctrl Shift A）", delegate
-            {
-                if (_vm.SelectedCount == 0)
-                {
-                    Flash("当前没有勾选任何软件");
-                    return;
-                }
-
-                BeginUndo("已清空 " + _vm.SelectedCount + " 项勾选");
-                _vm.SetAll(false);
-                ScheduleRelayout();
-            });
+            AddMenuItem(menu, "全不选（Ctrl Shift A）", delegate { ClearAllSelection(); });
             AddMenuItem(menu, "反选当前视图（Ctrl I）", delegate { InvertVisible(); });
 
             menu.Items.Add(new Separator());
 
             AddMenuItem(menu, "导出配置…（Ctrl E）", delegate { OpenExportDialog(); });
             AddMenuItem(menu, "打开数据目录", delegate { OpenDataDir(); });
+            AddMenuItem(menu, "打开运行日志（Ctrl L）", delegate { OpenLogFile(); });
 
             menu.IsOpen = true;
         }
@@ -470,6 +564,29 @@ namespace WingetManagerWpf.Views
 
             int added = _vm.SelectedCount - before;
             ShowToast(added > 0 ? "已勾选视图内 " + added + " 项" : "视图内可勾选的行都已勾选", null, null);
+        }
+
+        /// <summary>
+        /// 清空勾选。选择条的「清空」按钮、⋯ 菜单「全不选」与 Ctrl+Shift+A 共用这一个入口
+        /// —— 三处文案都说「全不选」，行为就必须是同一份实现，否则迟早出现「按钮清得掉、
+        /// 快捷键清不掉」这种只有用户才发现的差异。
+        /// <para>
+        /// 作用域沿用 <see cref="MainViewModel.SetAll"/>：有搜索/分组筛选时只清可见行，
+        /// 与「全选」对称（UI 文案也已写明是「当前视图」）。撤销快照只在真的有勾选时留，
+        /// 空的清空操作不该覆盖掉上一次可撤销的动作。
+        /// </para>
+        /// </summary>
+        private void ClearAllSelection()
+        {
+            if (_vm.SelectedCount == 0)
+            {
+                Flash("当前没有勾选任何软件");
+                return;
+            }
+
+            BeginUndo("已清空 " + _vm.SelectedCount + " 项勾选");
+            _vm.SetAll(false);
+            ScheduleRelayout();
         }
 
         private void InvertVisible()
@@ -501,7 +618,8 @@ namespace WingetManagerWpf.Views
                 _vm.CheckedMap[package.Key] = !_vm.IsChecked(package.Key);
             }
 
-            _vm.RefreshCounts();
+            // 同上：直接改表之后必须提交，反选结果才会写进 selection.json
+            _vm.CommitSelectionChange();
             _vm.FlushSelection();
             ScheduleRelayout();
             UpdateSelectionBar();
@@ -534,32 +652,19 @@ namespace WingetManagerWpf.Views
             }
         }
 
-        // ══════════════════════════ 状态条 / 日志抽屉 ══════════════════════════
+        // ══════════════════════════ 状态条 / 日志 ══════════════════════════
 
-        /// <summary>状态条右侧（版本、数据目录）与警告徽章。徽章收起时也必须看得见。</summary>
+        /// <summary>状态条右侧（版本、数据目录）与警告徽章。日志移出界面后，徽章是错误提示唯一的常驻入口。</summary>
         private void UpdateStatusChrome()
         {
             WingetVersionText.Text = "winget " + (string.IsNullOrEmpty(_vm.WingetVersion) ? "未知" : _vm.WingetVersion);
 
-            int warns = 0;
-            int errors = 0;
-            IList<LogEntry> entries = LogPanel.Entries;
-            for (int i = 0; i < entries.Count; i++)
+            int warns;
+            int errors;
+            lock (_logCountSync)
             {
-                LogEntry entry = entries[i];
-                if (entry == null)
-                {
-                    continue;
-                }
-
-                if (string.Equals(entry.Tag, LogEntry.TagWarn, StringComparison.Ordinal))
-                {
-                    warns++;
-                }
-                else if (string.Equals(entry.Tag, LogEntry.TagError, StringComparison.Ordinal))
-                {
-                    errors++;
-                }
+                warns = _warnCount;
+                errors = _errorCount;
             }
 
             if (warns > 0 || errors > 0)
@@ -583,23 +688,112 @@ namespace WingetManagerWpf.Views
             return resource as Brush ?? fallback;
         }
 
-        private bool IsLogDrawerVisible()
+        /// <summary>开扫前清零计数（徽章口径 = 本轮扫描的警告/错误）。</summary>
+        private void ResetLogCounters()
         {
-            return LogDrawer.Visibility == Visibility.Visible;
+            lock (_logCountSync)
+            {
+                _warnCount = 0;
+                _errorCount = 0;
+            }
         }
 
-        private void SetLogDrawerVisible(bool visible)
+        /// <summary>
+        /// 订阅 <see cref="AppLogger.LogEmitted"/>：只关心 Warn / Error，用来点亮状态条徽章。
+        /// 日志正文不再进界面——完整内容由 AppLogger 写 <c>Data\logs\app.log</c>。
+        /// 事件可能在后台线程触发（目录构建、元数据核查），所以只累加计数并合并成一次刷新。
+        /// </summary>
+        private void OnLogEmitted(DateTime timestamp, string level, string text)
         {
-            if (visible)
+            string tag = LogEntry.NormalizeTag(level);
+            bool isError = string.Equals(tag, LogEntry.TagError, StringComparison.Ordinal);
+            bool isWarn = string.Equals(tag, LogEntry.TagWarn, StringComparison.Ordinal);
+
+            if (!isError && !isWarn)
             {
-                // 抽屉高度由外层 Border 决定（236），面板自己撑满即可，
-                // 不要写死高度：Border 有 1px 描边，写死会溢出 2px
-                LogPanel.SetCollapsed(false);
-                LogPanel.Height = double.NaN;
-                UpdateStatusChrome();
+                return;
             }
 
-            LogDrawer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            lock (_logCountSync)
+            {
+                if (isError)
+                {
+                    _errorCount++;
+                }
+                else
+                {
+                    _warnCount++;
+                }
+
+                if (_statusChromePending)
+                {
+                    return;
+                }
+
+                _statusChromePending = true;
+            }
+
+            try
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate
+                {
+                    lock (_logCountSync)
+                    {
+                        _statusChromePending = false;
+                    }
+
+                    if (!_closing)
+                    {
+                        UpdateStatusChrome();
+                    }
+                }));
+            }
+            catch (Exception)
+            {
+                // 窗口已关、Dispatcher 已停：丢掉这次刷新即可（文件日志早就写完了）
+                lock (_logCountSync)
+                {
+                    _statusChromePending = false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 打开运行日志文件。日志不再在窗口里显示（v6），状态条文案、警告徽章、
+        /// 「更多」菜单与 Ctrl+L 都走这一个入口。系统没有关联程序时退回「在文件夹中选中」。
+        /// </summary>
+        public void OpenLogFile()
+        {
+            string path = _log != null ? _log.FilePath : null;
+
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                Flash("日志文件还没生成：" + (string.IsNullOrEmpty(path) ? "数据目录不可写" : path));
+                return;
+            }
+
+            try
+            {
+                var startInfo = new ProcessStartInfo();
+                startInfo.FileName = path;
+                startInfo.UseShellExecute = true;
+                Process.Start(startInfo);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    var fallback = new ProcessStartInfo();
+                    fallback.FileName = "explorer.exe";
+                    fallback.Arguments = "/select,\"" + path + "\"";
+                    fallback.UseShellExecute = true;
+                    Process.Start(fallback);
+                }
+                catch (Exception)
+                {
+                    Flash("打开日志失败：" + ex.Message);
+                }
+            }
         }
     }
 }

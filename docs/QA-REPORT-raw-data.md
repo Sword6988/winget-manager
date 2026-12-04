@@ -1,24 +1,25 @@
 # QA-REPORT 原始数据（由 tools/qa_verify.py 生成，请勿手工编辑）
 
 - 被测工程: .
-- 文件数: .xaml=14, .cs=58
-- 问题统计: BLOCKER=0, MAJOR=0, MINOR=39
+- 文件数: .xaml=14, .cs=59
+- 问题统计: BLOCKER=0, MAJOR=0, MINOR=41
 
 | severity | code | file:line | message |
 | --- | --- | --- | --- |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Border.Card" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Border.Glass" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.Accent2" 定义后未被任何文件引用（死令牌） |
+| MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.AccentGradientHover" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.BarOnSelected" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.GradH1" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.GradH2" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.HeadBot" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.HeadTop" 定义后未被任何文件引用（死令牌） |
+| MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.PillRingFull" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.TagDimBg" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.TagDimFg" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.TagDimLine" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.ToastOk" 定义后未被任何文件引用（死令牌） |
-| MINOR | RES-UNUSED | Theme:0 | 资源键 "Brush.WarnLine" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Button.Pill" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Button.Soft" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Button.ToggleSoft" 定义后未被任何文件引用（死令牌） |
@@ -27,7 +28,8 @@
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Color.AccentDeep" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Color.Bg" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Color.FocusRing" 定义后未被任何文件引用（死令牌） |
-| MINOR | RES-UNUSED | Theme:0 | 资源键 "Corner.Menu" 定义后未被任何文件引用（死令牌） |
+| MINOR | RES-UNUSED | Theme:0 | 资源键 "Color.HeadBot" 定义后未被任何文件引用（死令牌） |
+| MINOR | RES-UNUSED | Theme:0 | 资源键 "Color.HeadTop" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "FontSize.Bottom" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "FontSize.Stat" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "FontSize.Sub" 定义后未被任何文件引用（死令牌） |
@@ -43,7 +45,7 @@
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Thickness.PageGapCompact" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Thickness.PageTop" 定义后未被任何文件引用（死令牌） |
 | MINOR | RES-UNUSED | Theme:0 | 资源键 "Thickness.PageTopCompact" 定义后未被任何文件引用（死令牌） |
-| MINOR | XAML-DUPNAME | Theme/Styles.xaml:0 | x:Name="Bd" 在同文件出现 15 次（均在 ControlTemplate 内，独立 namescope 不冲突） |
+| MINOR | XAML-DUPNAME | Theme/Styles.xaml:0 | x:Name="Bd" 在同文件出现 16 次（均在 ControlTemplate 内，独立 namescope 不冲突） |
 | MINOR | XAML-DUPNAME | Theme/Styles.xaml:0 | x:Name="PART_Track" 在同文件出现 2 次（均在 ControlTemplate 内，独立 namescope 不冲突） |
 
 ## 文案一致性抽查（18 条，PASS 的不列）

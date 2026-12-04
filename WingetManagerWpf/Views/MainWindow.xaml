@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    v3「清单工作台」主窗口。
+    v5「瑞士工作台」主窗口。
 
-    纵向四层（自上而下）：标题栏 44 → 命令条 56 → 列表（占满）→ 状态条 32。
-    v2 的「副标题 + 4 统计卡 + 玻璃工具条 + 分组胶囊行 + 日志面板 + 底栏」六层
-    被压成这四层：统计数字下沉进分段器，日志改按需抽屉，导出动作跟着选择浮出来。
+    纵向四层（自上而下）：标题栏 48 → 命令条 56 → 列表（占满）→ 状态条 34。
+
+    v5 相对 v4 只动「看起来如何」与「层级读法」，不动操作路径：
+    · 一致性：所有按钮 34 高（图标按钮 30、标题栏按钮 46×32），圆角统一 6/4，
+      分段器统一「凹槽 + 白底胶囊」，选择条与命令条共用同一套描边与字号。
+    · 层级：标题 14 SemiBold（此前 13.5 与列表行主名同级，标题不成立）；
+      分组头 13 SemiBold + 计数胶囊；行主文本 13.5 常重；ID/版本 11.5 等宽。
+    · 布局：搜索框改为弹性列（200–460），吃掉原来卡在筛选器与右侧动作之间
+      那约 260px 的死白；筛选与视图两组分段器贴住各自的内容区。
+    · 反馈：分段器计数与文字分色（数字半透明跟随），扫描按钮带环形箭头图标，
+      导出按钮带下载图标，状态条日志入口带列表图标 —— 图标全部是矢量，
+      跟随 Foreground，hover/禁用时一起变色。
 
     为什么用 WindowChrome 而不是 AllowsTransparency=True：
     后者会让整窗失去硬件加速（每帧走软件渲染），滚动长列表时肉眼可见地掉帧。
@@ -46,17 +55,16 @@
             <!-- 三个固定行高与 Core/Metrics 保持一致：
                  RowDefinition.Height 是 GridLength，XAML 里不能直接吃 Metrics 的 double 常量
                  （{x:Static} 返回 double，不做隐式 GridLength 转换，会在加载时抛 XamlParseException），
-                 所以这里写数值，并靠 .workbuddy/checks/check_csproj.py 的 REQUIRED_METRICS 守住一致性 -->
-            <RowDefinition Height="44" />
+                 所以这里写数值，改动时两处一起改（48 / 56 / 34）。 -->
+            <RowDefinition Height="48" />
             <RowDefinition Height="56" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="32" />
+            <RowDefinition Height="34" />
         </Grid.RowDefinitions>
 
-        <!-- ══════════════════ 0. 标题栏 44 ══════════════════ -->
-        <!-- 标题栏 / 命令条 / 状态条与窗口同底色（Brush.Bg）：
-             v4 Win11 语言——整窗一张 mica 浅灰表面，只有内容列表卡浮起为白色，
-             层级靠明度差而不是三条横线卡片拼接 -->
+        <!-- ══════════════════ 0. 标题栏 48 ══════════════════ -->
+        <!-- 整窗一张浅灰底（Brush.Bg），只有内容列表卡浮起为白色：
+             层级靠明度差而不是三条卡片横线拼接 -->
         <Grid x:Name="TitleBar"
               Grid.Row="0"
               Background="{StaticResource Brush.Bg}"
@@ -65,12 +73,12 @@
             <StackPanel Margin="16,0,0,0"
                         Orientation="Horizontal"
                         VerticalAlignment="Center">
-                <!-- BrandMark：渐变圆角方 + 白色「下载到托盘」图标 -->
-                <Border Width="22"
-                        Height="22"
-                        CornerRadius="7"
+                <!-- BrandMark：实心主色圆角方 + 白色「下载到托盘」图标 -->
+                <Border Width="26"
+                        Height="26"
+                        CornerRadius="8"
                         Background="{StaticResource Brush.AccentGradient}">
-                    <Viewbox Width="12" Height="12">
+                    <Viewbox Width="14" Height="14">
                         <Canvas Width="12" Height="12">
                             <Path Fill="#FFFFFFFF" Data="M5,1 H7 V6 H9.2 L6,9.2 L2.8,6 H5 Z" />
                             <Path Stroke="#FFFFFFFF"
@@ -82,11 +90,12 @@
                     </Viewbox>
                 </Border>
 
-                <controls:GradientText x:Name="TitleGradient"
-                                       Margin="9,0,0,0"
-                                       VerticalAlignment="Center"
-                                       TextFontSize="{StaticResource FontSize.Titlebar}"
-                                       Bold="True" />
+                <TextBlock x:Name="AppTitleText"
+                           Margin="10,0,0,0"
+                           VerticalAlignment="Center"
+                           FontSize="{StaticResource FontSize.Titlebar}"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource Brush.Text}" />
 
                 <Border Margin="8,0,0,0"
                         Padding="6,1"
@@ -100,17 +109,17 @@
 
                 <!-- 分隔：标题区与扫描状态之间 -->
                 <Border Width="1"
-                        Height="13"
+                        Height="14"
                         Margin="12,0,12,0"
                         VerticalAlignment="Center"
                         Background="{StaticResource Brush.Line}" />
 
-                <!-- 副标题并入状态胶囊：v2 的 80 高副标题区就为了这一句 -->
+                <!-- 副标题并入状态胶囊：[点] 扫描完成 · 用时 9.1s -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse x:Name="ScanDot"
-                             Width="5"
-                             Height="5"
-                             Margin="0,0,6,0"
+                             Width="6"
+                             Height="6"
+                             Margin="0,0,7,0"
                              VerticalAlignment="Center"
                              Fill="{StaticResource Brush.Accent}" />
                     <TextBlock x:Name="SubtitleText"
@@ -122,10 +131,10 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- 窗口按钮：字形走矢量 DataTemplate（见 Styles.xaml「标题栏窗口字形」），
-                 不再用字体字符 —— 那五个字符的大小粗细随字体漂移，且 ❐ 常缺字。
-                 彼此留 2px 缝，hover 圆角背景不会粘连成一条。 -->
-            <StackPanel Margin="0,0,8,0"
+            <!-- 窗口按钮：字形走矢量 DataTemplate（见 Styles.xaml「标题栏 / 图标矢量字形」）。
+                 46×32 是 Win11 caption 按钮的标准命中区，彼此留 2px 缝，
+                 hover 圆角背景不会粘连成一条。 -->
+            <StackPanel Margin="0,0,6,0"
                         HorizontalAlignment="Right"
                         Orientation="Horizontal"
                         VerticalAlignment="Center">
@@ -148,22 +157,25 @@
         </Grid>
 
         <!-- ══════════════════ 1. 命令条 56 ══════════════════ -->
+        <!-- 三段式：找（搜索 + 分组筛选）｜留白｜做（视图 + 扫描 + 更多）。
+             搜索框是弹性列并带 460 上限：窗口变宽时先长搜索框，
+             长满之后多出来的空间落在中间留白，右侧动作永远贴右不漂移。 -->
         <Grid Grid.Row="1" Background="{StaticResource Brush.Bg}">
             <Grid Margin="16,0,16,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="150" MaxWidth="300" />
+                    <ColumnDefinition Width="6*" MinWidth="200" MaxWidth="460" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1*" MinWidth="16" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- 搜索框：放大镜与占位文字是覆盖层，TextBox 只用 Padding 让位 -->
-                <Grid Grid.Column="0" VerticalAlignment="Center">
+                <Grid Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
                     <TextBox x:Name="SearchBox" Style="{StaticResource TextBox.Search}" />
 
                     <Path Width="13"
                           Height="13"
-                          Margin="13,0,0,0"
+                          Margin="12,0,0,0"
                           HorizontalAlignment="Left"
                           VerticalAlignment="Center"
                           IsHitTestVisible="False"
@@ -172,7 +184,7 @@
                           Data="M9.2,9.2 L12.6,12.6 M0.9,5.6 A4.7,4.7 0 1 1 10.3,5.6 A4.7,4.7 0 1 1 0.9,5.6" />
 
                     <TextBlock x:Name="SearchPlaceholder"
-                               Margin="35,0,32,0"
+                               Margin="34,0,40,0"
                                VerticalAlignment="Center"
                                IsHitTestVisible="False"
                                TextTrimming="CharacterEllipsis"
@@ -182,7 +194,7 @@
                     <Button x:Name="ClearSearchButton"
                             Width="22"
                             Height="22"
-                            Margin="0,0,7,0"
+                            Margin="0,0,6,0"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center"
                             ContentTemplate="{StaticResource Glyph.Window.Close}"
@@ -192,7 +204,6 @@
 
                 <!-- 分组筛选：计数随搜索联动（faceted），由代码填充按钮 -->
                 <Border Grid.Column="1"
-                        Margin="12,0,0,0"
                         Padding="3"
                         VerticalAlignment="Center"
                         Background="{StaticResource Brush.SegTrack}"
@@ -206,8 +217,7 @@
                 <StackPanel Grid.Column="3"
                             Orientation="Horizontal"
                             VerticalAlignment="Center">
-                    <!-- 视图三态：与左侧分组筛选同一套「轨道 + 白底胶囊」语言，
-                         原来这里是「浅蓝底 + 蓝字」，同一行出现两种「我选中了」的表达 -->
+                    <!-- 视图三态与分组筛选共用「凹槽 + 白底胶囊」语言 -->
                     <Border Padding="3"
                             VerticalAlignment="Center"
                             Background="{StaticResource Brush.SegTrack}"
@@ -216,20 +226,31 @@
                     </Border>
 
                     <Border Width="1"
-                            Height="16"
-                            Margin="8,0,6,0"
+                            Height="20"
+                            Margin="12,0,12,0"
                             VerticalAlignment="Center"
                             Background="{StaticResource Brush.Line}" />
 
                     <Button x:Name="ScanButton"
-                            Margin="2,0,4,0"
+                            Padding="13,0"
+                            ContentTemplate="{StaticResource Content.Scan}"
                             Style="{StaticResource Button.Outline}" />
 
                     <Button x:Name="MoreButton"
-                            Content="⋯"
-                            FontSize="15"
+                            Margin="6,0,0,0"
                             ToolTip="更多操作"
-                            Style="{StaticResource Button.Icon}" />
+                            Style="{StaticResource Button.Icon}">
+                        <Viewbox Width="16" Height="16">
+                            <Canvas Width="16" Height="16">
+                                <Ellipse Canvas.Left="1.9" Canvas.Top="6.9" Width="2.2" Height="2.2"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                <Ellipse Canvas.Left="6.9" Canvas.Top="6.9" Width="2.2" Height="2.2"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                <Ellipse Canvas.Left="11.9" Canvas.Top="6.9" Width="2.2" Height="2.2"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
                 </StackPanel>
             </Grid>
 
@@ -241,7 +262,7 @@
         <!-- ══════════════════ 2. 列表区（+ 浮层） ══════════════════ -->
         <Grid Grid.Row="2">
             <Border x:Name="ListCard"
-                    Margin="16,10,16,10"
+                    Margin="16,0,16,10"
                     Background="{StaticResource Brush.Card}"
                     BorderBrush="{StaticResource Brush.Line}"
                     BorderThickness="1"
@@ -253,20 +274,20 @@
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   ScrollChanged="OnListScrollChanged">
-                        <StackPanel x:Name="SectionsHost" Margin="0,2,0,8" />
+                        <StackPanel x:Name="SectionsHost" Margin="0,4,0,8" />
                     </ScrollViewer>
 
                     <!-- 吸顶头：列表 Grid 的覆盖层，不参与滚动 -->
                     <controls:StickyGroupHeader x:Name="StickyHeader" Panel.ZIndex="20" />
 
                     <!--
-                        底部渐隐 28px：卡片高度不是行高（48）的整数倍，最后一行必然被下沿切一半，
+                        底部渐隐 28px：卡片高度不是行高的整数倍，最后一行必然被下沿切一半，
                         字被切断看起来像渲染错误。渐变把它提前收掉，比加 padding 更自然
                         （padding 会在列表滚到底时留一条突兀的空白）。
-                        右边 10px 让给滚动条，避免把滚动条也虚化。
+                        右边 12px 让给滚动条，避免把滚动条也虚化。
                     -->
                     <Border Height="28"
-                            Margin="0,0,10,0"
+                            Margin="0,0,12,0"
                             VerticalAlignment="Bottom"
                             Panel.ZIndex="15"
                             IsHitTestVisible="False"
@@ -275,9 +296,9 @@
                     <controls:EmptyStatePanel x:Name="EmptyPanel" Panel.ZIndex="10" />
                     <controls:SkeletonPanel x:Name="Skeleton" Panel.ZIndex="5" />
 
-                    <!-- 扫描进度条：卡内底部 2px，不占布局高度 -->
+                    <!-- 扫描进度条：卡内底部 3px，不占布局高度 -->
                     <controls:MiniProgress x:Name="ScanProgress"
-                                           Height="2"
+                                           Height="3"
                                            VerticalAlignment="Bottom"
                                            Panel.ZIndex="30"
                                            Visibility="Collapsed" />
@@ -288,35 +309,44 @@
             <Border x:Name="SelectionBar"
                     Height="{x:Static core:Metrics.SelectionBarHeight}"
                     Margin="16,0,16,24"
-                    Padding="14,0,7,0"
+                    Padding="12,0,8,0"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
                     Panel.ZIndex="40"
                     Visibility="Collapsed"
                     Background="{StaticResource Brush.Bar}"
+                    BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1"
                     CornerRadius="{StaticResource Corner.SelectionBar}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="24"
                                       ShadowDepth="6"
-                                      Opacity="0.28"
+                                      Opacity="0.20"
                                       Color="{StaticResource Color.ShadowFx}" />
                 </Border.Effect>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="SelectedCountText"
-                               VerticalAlignment="Center"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource Brush.BarText}" />
+                    <!-- 计数做成主色浅底胶囊：它是这条浮层的主语，数字要能一眼抓到 -->
+                    <Border Padding="8,1"
+                            VerticalAlignment="Center"
+                            Background="{StaticResource Brush.AccentSoft}"
+                            CornerRadius="{StaticResource Corner.Tag}">
+                        <TextBlock x:Name="SelectedCountText"
+                                   VerticalAlignment="Center"
+                                   FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.AccentDeep}" />
+                    </Border>
+
                     <TextBlock x:Name="SelectedSuffixText"
-                               Margin="6,0,0,0"
+                               Margin="8,0,0,0"
                                VerticalAlignment="Center"
                                FontSize="{StaticResource FontSize.Status}"
                                Foreground="{StaticResource Brush.BarText2}" />
 
                     <Border Width="1"
                             Height="20"
-                            Margin="12,0,12,0"
+                            Margin="12,0,10,0"
                             VerticalAlignment="Center"
                             Background="{StaticResource Brush.BarLine}" />
 
@@ -329,25 +359,29 @@
                             VerticalAlignment="Center"
                             Background="{StaticResource Brush.BarLine}" />
 
-                    <Button x:Name="ExportButton" Style="{StaticResource Button.BarPrimary}" />
+                    <Button x:Name="ExportButton"
+                            ContentTemplate="{StaticResource Content.Export}"
+                            Style="{StaticResource Button.BarPrimary}" />
                 </StackPanel>
             </Border>
 
             <!-- Toast：撤销 / 导出成功。位置在选择条上方 2px，不互相遮挡 -->
             <Border x:Name="ToastBar"
-                    Margin="16,0,16,78"
+                    Margin="16,0,16,80"
                     Padding="14,0"
-                    Height="40"
+                    Height="38"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
                     Panel.ZIndex="50"
                     Visibility="Collapsed"
                     Background="{StaticResource Brush.Bar}"
-                    CornerRadius="{StaticResource Corner.Bar}">
+                    BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.SelectionBar}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="20"
                                       ShadowDepth="4"
-                                      Opacity="0.24"
+                                      Opacity="0.18"
                                       Color="{StaticResource Color.ShadowFx}" />
                 </Border.Effect>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -359,37 +393,25 @@
                             Margin="8,0,0,0"
                             Content="撤销"
                             Visibility="Collapsed"
-                            Foreground="{StaticResource Brush.BarText}"
+                            Foreground="{StaticResource Brush.AccentDeep}"
                             FontWeight="SemiBold"
                             Style="{StaticResource Button.BarText}" />
                 </StackPanel>
             </Border>
 
-            <!-- 日志抽屉：从底部覆盖列表，不挤压它（滚动位置与焦点都不动） -->
-            <Border x:Name="LogDrawer"
-                    Margin="16,0,16,10"
-                    Height="{x:Static core:Metrics.LogDrawerHeight}"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Bottom"
-                    Panel.ZIndex="45"
-                    Visibility="Collapsed">
-                <!-- 抽屉是覆盖层：列表内容在它上沿必然被切一半。
-                     加重投影（0.20→0.28）让它读作「浮在上面的一块板」，而不是「内容被剪掉了」 -->
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="26"
-                                      ShadowDepth="-4"
-                                      Opacity="0.28"
-                                      Color="{StaticResource Color.ShadowFx}" />
-                </Border.Effect>
-                <controls:LogPanelControl x:Name="LogPanel" />
-            </Border>
+            <!--
+                运行日志不再在窗口内显示（v6）：它本来是压住列表下沿的一条覆盖层，
+                还自带标题行 + 拖拽把手 + 四个动作，等于在主界面里又嵌了一个小应用。
+                完整日志在 Data\logs\app.log（512KB × 2 轮转，由 AppLogger 写），
+                需要时从「更多」菜单或 Ctrl+L 直接打开；状态条那一行只负责「现在在做什么」。
+            -->
         </Grid>
 
-        <!-- ══════════════════ 3. 状态条 32 ══════════════════ -->
+        <!-- ══════════════════ 3. 状态条 34 ══════════════════ -->
         <Grid Grid.Row="3" Background="{StaticResource Brush.Bg}">
             <Border Height="1" VerticalAlignment="Top" Background="{StaticResource Brush.Line}" />
 
-            <Grid Margin="16,0,12,0">
+            <Grid Margin="16,0,10,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -397,8 +419,7 @@
 
                 <!--
                     左侧用 Grid 而不是 StackPanel：横向 StackPanel 给子元素的是无限宽度，
-                    TextTrimming 永远不触发，960 窄窗时文案会直接顶到右侧信息簇上
-                    （实测「导出配置」和 Local\WingetManager 贴在一起）。
+                    TextTrimming 永远不触发，960 窄窗时文案会直接顶到右侧信息簇上。
                     Grid 的星列才会把可用宽度算出来，截断与省略号才真正生效。
                 -->
                 <Grid Grid.Column="0" Margin="0,0,14,0" VerticalAlignment="Center">
@@ -410,8 +431,8 @@
 
                     <Ellipse x:Name="StatusDot"
                              Grid.Column="0"
-                             Width="5"
-                             Height="5"
+                             Width="6"
+                             Height="6"
                              Margin="0,0,7,0"
                              VerticalAlignment="Center"
                              Fill="{StaticResource Brush.Muted3}" />
@@ -421,21 +442,26 @@
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"
                                Cursor="Hand"
-                               ToolTip="展开运行日志"
+                               ToolTip="打开运行日志（Ctrl L）"
                                Style="{StaticResource Text.Status}" />
 
-                    <!-- 警告徽章：抽屉收起时也必须能看见「有 1 个警告」 -->
+                    <!-- 警告徽章：日志移出界面后，这里是「有 1 个警告」唯一常驻的入口，点它开日志文件 -->
                     <Button x:Name="LogBadgeButton"
                             Grid.Column="2"
-                            Height="19"
+                            Height="20"
                             Margin="10,0,0,0"
-                            Padding="6,0"
+                            Padding="7,0"
                             VerticalAlignment="Center"
                             Visibility="Collapsed"
+                            Cursor="Hand"
+                            ToolTip="打开运行日志（Ctrl L）"
                             FontSize="{StaticResource FontSize.Micro}"
                             FontWeight="SemiBold"
+                            FontFamily="{StaticResource FontFamily.Ui}"
                             Foreground="{StaticResource Brush.Warn}"
                             Background="{StaticResource Brush.WarnBg}"
+                            BorderBrush="{StaticResource Brush.WarnLine}"
+                            BorderThickness="1"
                             Style="{StaticResource Button.Icon}"
                             Width="Auto" />
                 </Grid>
@@ -448,7 +474,7 @@
                                VerticalAlignment="Center"
                                FontFamily="{StaticResource FontFamily.Mono}"
                                FontSize="{StaticResource FontSize.Micro}"
-                               Foreground="{StaticResource Brush.Muted3}" />
+                               Foreground="{StaticResource Brush.Muted2}" />
 
                     <Border Width="1"
                             Height="12"
@@ -460,22 +486,7 @@
                                VerticalAlignment="Center"
                                FontFamily="{StaticResource FontFamily.Mono}"
                                FontSize="{StaticResource FontSize.Micro}"
-                               Foreground="{StaticResource Brush.Muted3}" />
-
-                    <Border Width="1"
-                            Height="12"
-                            Margin="10,0,8,0"
-                            VerticalAlignment="Center"
-                            Background="{StaticResource Brush.Line}" />
-
-                    <Button x:Name="LogToggleButton"
-                            Width="Auto"
-                            Height="22"
-                            Padding="7,0"
-                            VerticalAlignment="Center"
-                            Content="⚑ 日志"
-                            FontSize="{StaticResource FontSize.Micro}"
-                            Style="{StaticResource Button.Icon}" />
+                               Foreground="{StaticResource Brush.Muted2}" />
                 </StackPanel>
             </Grid>
         </Grid>

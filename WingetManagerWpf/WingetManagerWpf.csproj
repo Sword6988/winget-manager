@@ -116,6 +116,19 @@
     </Page>
   </ItemGroup>
   <ItemGroup>
+    <!-- 导出产物模板（见 Core/Templates.cs）：嵌入 exe，LogicalName 即文件名。
+         改模板文案/样式不用碰 ExportProfiles 的生成逻辑；换行统一由加载器转 CRLF -->
+    <EmbeddedResource Include="Templates\restore-bat.tmpl">
+      <LogicalName>restore-bat.tmpl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Templates\uninstallable.html.tmpl">
+      <LogicalName>uninstallable.html.tmpl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Templates\uninstallable-empty.html.tmpl">
+      <LogicalName>uninstallable-empty.html.tmpl</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
       <SubType>Code</SubType>
@@ -136,6 +149,7 @@
     <Compile Include="Core\SettingsStore.cs" />
     <Compile Include="Core\SingleInstance.cs" />
     <Compile Include="Core\Strings.cs" />
+    <Compile Include="Core\Templates.cs" />
     <Compile Include="Models\AppSettings.cs" />
     <Compile Include="Models\CatalogSnapshot.cs" />
     <Compile Include="Models\ExportResult.cs" />

@@ -32,9 +32,6 @@ namespace WingetManagerWpf.ViewModels
         /// <summary>把列表滚到指定分组（吸顶头点击）。</summary>
         void ScrollToGroup(string group);
 
-        /// <summary>收起/展开日志区（键盘或标题行链接触发）。</summary>
-        void SetLogCollapsed(bool collapsed);
-
         /// <summary>
         /// 请求在 <c>DispatcherPriority.Background</c> 重建列表。
         /// 用 Background 而不是立刻重建：「仅看已选」下取消勾选会改变可见集合，

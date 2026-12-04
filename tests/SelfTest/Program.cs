@@ -103,6 +103,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T39 解码兜底识别 U+FFFD 乱码，GBK 兜底不会被静默跳过（审计修复）", CaseDecodeReplacementGuard);
             RunCase("T40 打包脚本只替换 exe，不删除 dist\\Data 便携数据（审计修复）", CaseBuildScriptKeepsData);
             RunCase("T41 窗口按钮字形已矢量化：不再依赖字体字符，最大化/还原走 DataTemplate 切换", CaseWindowGlyphsVectorized);
+            RunCase("T42 选择条按钮已接线 + 直接改勾选表后必须提交落盘（本轮审计修复）", CaseSelectionBarWiring);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -1768,6 +1769,75 @@ namespace WingetManagerWpf.SelfTest
                 True(text.IndexOf("Glyph.Window.Close", StringComparison.Ordinal) >= 0,
                      dialog + " 的关闭按钮用矢量字形");
             }
+        }
+
+        /// <summary>
+        /// 静态哨兵（本轮审计修复）：浮动选择条上的两个按钮必须真的接线，且「绕过 ViewModel
+        /// 直接改勾选表」的两条路径（撤销 / 反选）必须显式提交。
+        /// <para>
+        /// 为什么这类问题只能靠源码断言兜住：MainWindow 需要 WPF 才能实例化，自测工程链接不了
+        /// 它，而这两处断掉的后果都不会抛异常 —— 按钮点了没反应、勾选改了不落盘，只能靠人眼发现。
+        /// </para>
+        /// </summary>
+        private static void CaseSelectionBarWiring()
+        {
+            string root = FindRepoRoot();
+            True(root != null, "定位到仓库根");
+            if (root == null)
+            {
+                return;
+            }
+
+            string views = Path.Combine(root, "WingetManagerWpf", "Views");
+            string code = File.ReadAllText(Path.Combine(views, "MainWindow.xaml.cs"), Encoding.UTF8);
+            string v3 = File.ReadAllText(Path.Combine(views, "MainWindow.V3.cs"), Encoding.UTF8);
+
+            // ① 选择条按钮：有 Click 订阅，且指向的两个方法确实存在
+            True(code.IndexOf("InvertButton.Click +=", StringComparison.Ordinal) >= 0,
+                 "选择条「反选」按钮已订阅 Click");
+            True(code.IndexOf("ClearSelectionButton.Click +=", StringComparison.Ordinal) >= 0,
+                 "选择条「清空」按钮已订阅 Click");
+            True(v3.IndexOf("private void ClearAllSelection()", StringComparison.Ordinal) >= 0,
+                 "MainWindow.V3 提供 ClearAllSelection 实现");
+            True(v3.IndexOf("private void InvertVisible()", StringComparison.Ordinal) >= 0,
+                 "MainWindow.V3 提供 InvertVisible 实现");
+
+            // ② 清空动作只有一个实现：⋯ 菜单也走同一个方法（不允许各写一遍）
+            True(CountOf(v3, "ClearAllSelection()") >= 2,
+                 "⋯ 菜单与选择条共用 ClearAllSelection（出现 ≥2 处）");
+
+            // ③ 直接改勾选表之后必须提交：撤销 + 反选各一次
+            True(CountOf(v3, "_vm.CommitSelectionChange()") >= 2,
+                 "撤销/反选后都调用了 CommitSelectionChange（出现 ≥2 处）");
+            True(v3.IndexOf("_vm.RefreshCounts();", StringComparison.Ordinal) < 0,
+                 "MainWindow.V3 不再用只重算不落盘的 RefreshCounts 收尾");
+
+            // ④ 按钮文案走 Strings，不再硬编码
+            string strings = File.ReadAllText(Path.Combine(root, "WingetManagerWpf", "Core", "Strings.cs"),
+                Encoding.UTF8);
+            True(strings.IndexOf("ButtonClearSelection", StringComparison.Ordinal) >= 0,
+                 "Strings 定义 ButtonClearSelection");
+            True(code.IndexOf("ClearSelectionButton.Content = Strings.ButtonClearSelection", StringComparison.Ordinal) >= 0,
+                 "「清空」按钮文案取自 Strings");
+        }
+
+        /// <summary>子串出现次数（静态哨兵用来数「有几处调用」）。</summary>
+        private static int CountOf(string text, string needle)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(needle))
+            {
+                return 0;
+            }
+
+            int count = 0;
+            int index = 0;
+            while ((index = text.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
+            {
+                count++;
+                index += needle.Length;
+            }
+
+            return count;
         }
 
         /// <summary>从测试程序所在目录向上找仓库根（以 WingetManagerWpf.sln 为标记，最多 6 层）。</summary>

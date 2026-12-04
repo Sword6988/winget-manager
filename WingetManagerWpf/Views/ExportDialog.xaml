@@ -51,12 +51,13 @@
 
             <!-- ══════════ 0. 自绘标题栏（只有这里可拖动，按钮区不抢鼠标） ══════════ -->
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="OnTitleBarMouseDown">
+                <!-- 顶栏是窗口级标题（应用名），不是内容标题：
+                     13 SemiBold 会和下方 20 号的内容大标题抢戏，压成 11.5 次级灰 -->
                 <TextBlock x:Name="TitleText"
                            Margin="28,0,0,0"
                            VerticalAlignment="Center"
-                           FontSize="{StaticResource FontSize.Body}"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource Brush.Text}" />
+                           FontSize="{StaticResource FontSize.Chip}"
+                           Foreground="{StaticResource Brush.Muted2}" />
 
                 <Button x:Name="TitleCloseButton"
                         Margin="0,0,8,0"
@@ -68,12 +69,12 @@
 
             <!-- ══════════ 1. 表单页 ══════════ -->
             <StackPanel x:Name="FormPage" Grid.Row="1" Margin="28,2,28,22">
-                <controls:GradientText x:Name="FormTitle" TextFontSize="22.7" Bold="True" />
+                <controls:GradientText x:Name="FormTitle" TextFontSize="20" Bold="True" />
 
                 <TextBlock x:Name="FormDesc"
-                           Margin="0,8,0,0"
+                           Margin="0,9,0,0"
                            TextWrapping="Wrap"
-                           LineHeight="20"
+                           LineHeight="21"
                            FontSize="{StaticResource FontSize.Body}"
                            Foreground="{StaticResource Brush.Muted}" />
 
@@ -84,7 +85,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Height="36"
+                    <Border Height="34"
                             Background="{StaticResource Brush.GlassInput}"
                             BorderBrush="{StaticResource Brush.Line}"
                             BorderThickness="1"
@@ -103,7 +104,6 @@
                     <Button x:Name="ChangeButton"
                             Grid.Column="1"
                             Width="88"
-                            Height="36"
                             Margin="10,0,0,0"
                             Style="{StaticResource Button.Outline}" />
                 </Grid>
@@ -111,9 +111,10 @@
                 <!-- hint：目标存在 / 非法文件名 / 正在导出，三态共用这一行 -->
                 <TextBlock x:Name="HintText"
                            Margin="0,10,0,0"
-                           MinHeight="22"
+                           MinHeight="24"
                            TextWrapping="Wrap"
-                           FontSize="{StaticResource FontSize.RowId}"
+                           LineHeight="18"
+                           FontSize="{StaticResource FontSize.Aux}"
                            Foreground="{StaticResource Brush.Muted2}" />
 
                 <StackPanel Margin="0,12,0,0" HorizontalAlignment="Right" Orientation="Horizontal">

@@ -1,9 +1,9 @@
-# UI 重设计说明 — v2「清朗 Azure」
+# UI 重设计说明 — v2「清朗 Azure」（历史）
 
-> 后续方案见 `ui-v3/UI-DESIGN-v3.md`（v3「清单工作台」：列表优先布局 + 上下文选择条 + 可交互原型）。
-> 本文档描述的是当前线上实现，v3 尚未落地。
-
-> 适用版本：WingetManagerWpf v2.18.1（WPF 重制版）
+> **状态：历史文档，已被 v5 取代。** 当前实现为 v5「瑞士工作台」，设计说明见 **`docs/UI-DESIGN-v5.md`**（问题诊断、色彩与对比度实测表、四层布局、组件规范、交互反馈、桌面端取舍），令牌实际取值见 `Theme/Tokens.xaml` 文件头注释。本文描述的令牌契约（旧键名保留）仍然成立，但具体色值、渐变策略与布局层级已被 v4/v5 覆盖。
+> v4「Win11 原生」变更要点见 `releases/v2.18.2-wpf.md`。
+> v3「清单工作台」方案见 `ui-v3/UI-DESIGN-v3.md`：列表优先布局与上下文选择条已落地（`MainWindow.V3.cs` / `ListPresenter.cs`），导出右侧 Sheet 等未落地。
+> 历史适用版本：WingetManagerWpf v2.18.1（WPF 重制版）
 > 生效范围：`Theme/Tokens.xaml`（全量）、`Theme/Styles.xaml`、`MainWindow`、`PackageRowControl`、`app.ico`
 > 兼容性：所有旧令牌键名保留，未引用任何新第三方库；`tests/SelfTest` 445 项断言全部通过
 
@@ -111,6 +111,6 @@ Azure 蓝 `#2563EB` 对比度 5.2:1，既能当品牌色也能当可读文字色
 | `Views/MainWindow.xaml.cs` | `ApplyResponsivePageMargin()`：宽窄窗切换边距令牌 |
 | `Controls/PackageRowControl.xaml.cs` | 勾选行着色 + 行复用清色 + MouseLeave 回静止态 |
 | `tools/make_icon.py` + `Assets/app.ico` | 图标渐变同步新品牌色并重新生成 |
-| `.workbuddy/checks/check_csproj.py` | 字号契约表更新为 v2 值 |
+| `tools/qa_verify.py` | 静态检查脚本已入库（原开发机 `.workbuddy/checks/check_csproj.py` 不再随仓库分发） |
 
-验证：`check_csproj.py` 与 `qa_verify.py` 静态检查 PASS（仅 2 条预期 MINOR：紧凑边距令牌由运行时赋值，静态扫描不可见）；MSBuild 编译 0 error；`tests/SelfTest` 445 项断言全部通过。
+验证（v2 历史快照）：`qa_verify.py` 静态检查 PASS；MSBuild 编译 0 error；`tests/SelfTest` 445 项断言全部通过。当前基线见 `QA-REPORT.md` §10.4 / §11。

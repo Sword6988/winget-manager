@@ -35,6 +35,10 @@ namespace WingetManagerWpf.Core
         public const string ButtonSelectAll = "全选";
         public const string ButtonSelectNone = "全不选";
         public const string ButtonInvert = "反选";
+
+        /// <summary>浮动选择条上的「清空」：清空当前视图范围内的勾选（与 Ctrl+Shift+A 同一实现）。</summary>
+        public const string ButtonClearSelection = "清空";
+
         public const string ButtonExport = "导出配置";
         public const string ButtonClearFilters = "清除筛选";
         public const string LinkSelectGroupAll = "全选本组";

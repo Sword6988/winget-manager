@@ -21,3 +21,6 @@ dist-Data-backup-*/
 dumps/
 tests/_dump/
 *.tmp
+
+# ── WorkBuddy 会话产物（截图/临时脚本），不入库 ──
+.workbuddy/

@@ -93,7 +93,6 @@ namespace WingetManagerWpf.Controls
             {
                 // 行控件可能被复用（上一个包是勾选态）：换绑成不可重装包时必须清掉选中底色
                 HoverBd.Background = Brushes.Transparent;
-                SelBar.Visibility = Visibility.Collapsed;
             }
 
             VersionText.Text = package.Version ?? string.Empty;
@@ -128,9 +127,8 @@ namespace WingetManagerWpf.Controls
         {
             bool on = Package != null && Package.Reinstallable && Check.IsChecked == true;
 
-            // 勾选态三重信号：底色 + 左竖条 + 复选填充（主名保持正文色，不再染蓝）
-            SelBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-
+            // 勾选态两重信号：整行浅底 + 复选填充（主名保持正文色，不再染蓝）。
+            // v5 去掉了左侧 3px 竖条：整行已经铺底，竖条只会变成一笔浮在行外的刻度。
             if (!on)
             {
                 HoverBd.Background = Brushes.Transparent;

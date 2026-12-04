@@ -1,5 +1,7 @@
 # PRD · WingetManagerWpf（Winget 软件管家 · C#/WPF 复刻版）
 
+> **文档状态**：本 PRD 记录初始需求基线，部分具体值（版本号、本地输出目录、对话框细节）已随实现演进；当前版本以 `README.md` 与 `Core/AppVersion.cs` 为准（v2.18.2）。功能边界与交互约定仍然有效。
+
 > 产品经理：许清楚 ｜ 版本：v1.0 ｜ 类型：简单 PRD（复刻类需求，无竞品分析）
 
 ---
@@ -35,7 +37,8 @@
 1. 作为一个**准备重装系统的普通用户**，我想一键扫描出本机所有已安装软件并看到「哪些能被 winget 自动装回来」，以便决定要保留哪些。
 2. 作为一个**只想保留应用、不带运行库的用户**，我想用分组胶囊和搜索（支持 `id:` 前缀、多词 AND）快速定位，并只对当前可见项做全选/反选，以便不误改屏幕外的勾选。
 3. 作为一个**担心漏装的用户**，我想把勾选结果导出成 `apps.json` + 双击即恢复的 `.bat`，并额外拿到一份「无法自动重装清单.html」，重装后照着它逐个装、勾选记进度。
-4. 作为一个**看日志排障的用户**，我想在界面底部看到带时间戳与分级着色的运行日志（info/success/skip/fail/done），并能复制、保存、清空，以便把日志贴给别人排查。
+4. ~~作为一个**看日志排障的用户**，我想在界面底部看到带时间戳与分级着色的运行日志（info/success/skip/fail/done），并能复制、保存、清空，以便把日志贴给别人排查。~~
+   → **v6 改为**：作为一个看日志排障的用户，我想在界面上只看到「现在在做什么」和「有没有出错」，需要细节时一键打开 `app.log` 复制给别人排查，而不是让一块日志常驻挤压列表。
 5. 作为一个**winget 缺失或版本异常的用户**，我想被明确引导到微软商店安装「应用安装程序」，而不是看到程序崩溃或静默空白。
 6. 作为一个**中途反悔的用户**，我想在扫描过程中点「取消扫描」并在 0.2 秒内真正终止 winget 子进程，界面不卡死。
 
@@ -102,18 +105,23 @@
 1. 导出对话框（约 560px 宽，两页）：
    - **表单页**：保存路径行 + `更改…`、目标同名文件存在时琥珀色提示并把主按钮文案改为「覆盖导出」、msstore 来源提示、`导出`/`取消`。
    - **成功页**：✓ 徽章 + 三个产物文件清单（含完整路径）+ 双提示语（如何在新机恢复）+「导出后打开文件夹」勾选行 + `关闭`。
-2. 默认导出路径优先级：上次导出路径 → `D:\apps.json`（D 盘存在时）→ `文档\apps.json`；导出后记录本次路径。
+2. 默认导出路径：exe 所在目录下的「Export」文件夹（自动创建，已存在则直接用；用 exe 真实位置而非工作目录，从任何位置启动都落 exe 旁）；目录建不出时回退 `D:\apps.json` → `文档\apps.json`；导出后仍记录本次路径。
 3. 三个产物（同目录、原子写）：
    - `apps.json`：winget packages schema `2.0`，`$schema` = `https://aka.ms/winget-packages.schema.2.0.json`；`Sources` 按 `winget` / `msstore` 分组（空组不写），`SourceDetails` 用固定常量；`WinGetVersion` 必须数字开头（正则 `^v?(\d+(?:\.\d+){1,3}([-+][0-9A-Za-z.\-]+)?)`，不符则 `1.0.0`）；`CreationDate` 本地时间 ISO 格式；`Packages` 含 `PackageIdentifier` / `Version`。
-   - `恢复-<stem>.bat`：**GBK 编码 + CRLF + `chcp 936`**；检查 winget 是否可用、检查管理员权限；执行 `winget import -i "%~dp0<文件名>" --accept-package-agreements --accept-source-agreements --ignore-unavailable`；文件名中 `%` 双写转义；无法用 GBK 编码时报用户可读错误（不静默丢字符）。
+   - `恢复-<stem>.bat`：**GBK 编码 + CRLF + `chcp 936`**；检查 winget 是否可用、检查管理员权限；导入前依次执行环境准备三条命令（`winget upgrade --all`；`winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget`；PowerShell 调 `Add-AppxPackage -Path "https://aka.ms/getwingetpreview" -ForceApplicationShutdown`），任一条失败不中断后续步骤；执行 `winget import -i "%~dp0<文件名>" --accept-package-agreements --accept-source-agreements --ignore-unavailable`；文件名中 `%` 双写转义；无法用 GBK 编码时报用户可读错误（不静默丢字符）。
    - `无法自动重装清单-<stem>.html`：**单文件 HTML（UTF-8 无 BOM、`meta charset` 声明、CRLF）**，双击用浏览器打开。内容：标题 + 导出时间 + 进度卡（待装 / 已装好 / 完成度）+ 进度条 + 「全部 / 未装 / 已装」筛选 + 搜索框 + 按「普通软件 / 系统组件 · 运行库」分节 + 每项「复选框 + 名称 + 版本 + 类型标签（无独立安装包 / 商店应用 / 源不可用）+ 搜官网链接」。勾选状态存 localStorage（关页面再开仍记得）；CSS/JS 全内联，**零外部资源**，离线可用；带打印样式。目标是**能照着装的手册**，不是机器可读清单（机器可读的是 `apps.json`）。
 4. 导出前置校验：0 勾选时禁止导出（按钮 disabled，防御性兜底提示）；非法文件名字符就地校验并禁用主按钮。
 5. 导出成功后在日志中按文件逐条输出路径（tag = `done`）；勾选项里 msstore 来源需在成功页/对话框给出「可能需先登录微软商店」提示。
 
 ### P0-G 日志与持久化
 
-1. 日志面板：标题行（状态圆点 + 「运行日志」+ 收起/展开 + 复制 + 保存… + 清空）；条目格式 `HH:mm:ss` 浅灰时间戳 + 按级别着色正文（info 深灰 / success 绿 / skip 紫 / fail 红 / done 靛蓝加粗）；新日志自动滚底（用户手动上滚时不强制滚动）。
-2. 可拖拽调整日志区高度（约 90–420px），双击标题行折叠/展开，高度与展开状态持久化。
+> **v6 变更（2026-12-04，需求方提出）**：日志面板已整体移出界面。下面 1、2 两条是原版口径，
+> 现由「状态条一行进度 + 本轮警告/错误徽章 + `app.log` 文件入口（`Ctrl+L` / ⋯ 菜单）」替代；
+> 3（文件日志与轮转）、5（不可写时降级）不变。取舍理由见 `docs/UI-DESIGN-v5.md` §11 与
+> `docs/FEATURE-MAPPING.md` §3 #15。
+
+1. ~~日志面板：标题行（状态圆点 + 「运行日志」+ 收起/展开 + 复制 + 保存… + 清空）；条目格式 `HH:mm:ss` 浅灰时间戳 + 按级别着色正文（info 深灰 / success 绿 / skip 紫 / fail 红 / done 靛蓝加粗）；新日志自动滚底（用户手动上滚时不强制滚动）。~~（v6 移出界面）
+2. ~~可拖拽调整日志区高度（约 90–420px），双击标题行折叠/展开，高度与展开状态持久化。~~（v6 移出界面）
 3. 文件日志：`%LOCALAPPDATA%\WingetManager\logs\app.log`，单文件 512KB × 2 轮转；记录 winget 完整命令行（含超时/退出码/重试）。
 4. 设置持久化：窗口位置与尺寸、最大化状态、日志高度与展开态、上次分组筛选、上次导出路径。原项目用注册表（QSettings），WPF 侧改用同目录 `settings.json`（**已知差异，可接受**）。
 5. 数据目录不可写时**不得启动失败**：降级为内存态并给出引导日志。
@@ -123,7 +131,7 @@
 1. 无边框圆角窗口（`WindowChrome`：`GlassFrameThickness=0`、`CaptionHeight=0` 自管、`ResizeBorderThickness=7` 边缘缩放）；默认 1240×880，最小 940×600。
 2. 自绘标题栏 52px：品牌标 + 标题（渐变字）+ ⓘ 关于按钮 + `—` `□` `✕`；可拖动移动、双击最大化/还原。
 3. 设计令牌集中定义（颜色/字号/圆角/间距），按原 `qt_common.py` 取值：`BG #F4F5FA`、`CARD #FFFFFF`、`LINE #E8EAF3`、`TEXT #181C28`、`MUTED #6A7183`、`ACCENT #6366F1`、`ACCENT_DEEP #4F46E5`、`ACCENT_2 #8B5CF6`、`ACCENT_SOFT #EEF0FF`、`ACCENT_LINE #D9DCFF`、`WARN #B45309`/`WARN_BG #FFF8E8`、`ERR #C53030`、`ROW_HOVER #F7F8FE`、日志色 `LOG_OK #0B7A55`/`LOG_SKIP #6D4FD0`/`LOG_DONE #4F46E5` 等；字体 `HarmonyOS Sans SC` 回退 `微软雅黑`，等宽 `Consolas`；主按钮 135° 渐变 `ACCENT → ACCENT_2`。
-4. 关于对话框：显示版本 `2.18.1`（单一版本来源）、`复制诊断信息`、`打开数据文件夹`（`%LOCALAPPDATA%\WingetManager`）。
+4. 关于对话框：显示版本 `2.18.2`（单一版本来源）、`复制诊断信息`、`打开数据文件夹`（`%LOCALAPPDATA%\WingetManager`）。
 
 ### P1（应做到）
 
@@ -183,10 +191,13 @@
 └──────────────────────────────────────────────────────────────┘
 ```
 
+> 上图为 v1 原版线框（六层 + 日志面板）。v5 已合并为四层（标题栏 / 命令条 / 列表卡 / 状态条），
+> v6 又把 ⑥ 日志面板移出窗口 —— 当前实现见 `docs/UI-DESIGN-v5.md`。
+
 **对话框/浮层**
 
 - **导出对话框**（模态，约 560px）：表单页（路径 + 更改… / 覆盖提示 / msstore 提示 / 导出）→ 成功页（✓ + 文件清单 + 恢复提示 + 「导出后打开文件夹」+ 关闭）。
-- **关于对话框**：应用名 + 版本 2.18.1 + 复制诊断信息 + 打开数据文件夹 + 关闭。
+- **关于对话框**：应用名 + 版本 2.18.2 + 复制诊断信息 + 打开数据文件夹 + 关闭。
 - **winget 缺失引导**：说明文案 + `打开应用商店` / `复制下载地址` / `知道了`。
 - **右键菜单**（列表行）：5 项，如 P0-D-7。
 - **flash 提示条**：批量操作后的短时提示（如「已全选当前 12 项」）。
@@ -206,7 +217,7 @@
 | `core/config.py` | 环境变量（WPM_WINGET_EXE / CACHE_TTL / COMMAND_TIMEOUT）、路径常量 | `Core/AppConfig.cs`、`Core/AppPaths.cs` |
 | `core/errors.py` | 类型化异常（AppError 等） | `Core/AppException.cs`（分类：Winget/IO/Parse/Encode） |
 | `core/fsio.py` | 原子写文本/JSON | `Core/AtomicFile.cs`（tmp + Flush(true) + `File.Replace`/`Move`） |
-| `core/logging_setup.py` | 唯一日志入口、512KB×2 轮转 | `Core/AppLogger.cs`（文件轮转 + 事件推送到 UI 日志面板） |
+| `core/logging_setup.py` | 唯一日志入口、512KB×2 轮转 | `Core/AppLogger.cs`（文件轮转 + `LogEmitted` 事件；v6 起事件只供状态条徽章计数，正文不再进界面） |
 | `core/version.py` | 单一版本号 2.18.0 | `Core/AppVersion.cs`（AssemblyInfo 同步） |
 | `services/winget_cli.py` | 唯一子进程入口：执行/超时/取消/互斥重试/多编码解码 | `Services/WingetCli.cs`（`Process` + `CancellationToken` + 0.2s 轮询 + 编码回退） |
 | `services/winget_table.py` | `winget list` 表格解析（显示宽度 + 中英表头 + 兜底） | `Services/WingetTableParser.cs` |

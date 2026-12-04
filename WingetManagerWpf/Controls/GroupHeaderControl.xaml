@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    分组头（36 高，v3 从 42 收窄：省下的高度全给列表）。整行点一下折叠/展开，右侧一个按钮负责批量勾选本组。
+    分组头（40 高，v5：36→40）。整行点一下折叠/展开，右侧一个按钮负责批量勾选本组。
     左右内边距与行一致（16 / 14），保证「勾选框列」和「分组标题」在同一条竖线上。
+
+    v5 的两处改动：
+      · 底色由「白→浅灰」渐变改为实色 Band + 底部 1px 描边：
+        一组几十行里，渐变会让相邻分组头看起来深浅不一（每段渐变都从头开始），
+        实色 + 描边才是「分区」的正确表达。
+      · 标题 13 SemiBold、计数胶囊与标题同基线、右侧动作按钮 26 高带描边，
+        三者形成「标题 — 状态 — 动作」的固定三段式，扫一眼就知道这组有多少已选。
 -->
 <UserControl x:Class="WingetManagerWpf.Controls.GroupHeaderControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -12,13 +19,7 @@
              Background="Transparent"
              SnapsToDevicePixels="True">
 
-    <Grid x:Name="RootGrid">
-        <Grid.Background>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="{StaticResource Color.HeadTop}" Offset="0" />
-                <GradientStop Color="{StaticResource Color.HeadBot}" Offset="1" />
-            </LinearGradientBrush>
-        </Grid.Background>
+    <Grid x:Name="RootGrid" Background="{StaticResource Brush.Band}">
 
         <Grid Margin="16,0,14,0">
             <Grid.ColumnDefinitions>
@@ -34,7 +35,7 @@
                   Grid.Column="0"
                   Width="5"
                   Height="9"
-                  Margin="0,0,9,0"
+                  Margin="0,0,10,0"
                   VerticalAlignment="Center"
                   Stroke="{StaticResource Brush.Muted2}"
                   StrokeThickness="1.6"
@@ -50,10 +51,7 @@
             <TextBlock x:Name="TitleText"
                        Grid.Column="1"
                        VerticalAlignment="Center"
-                       FontFamily="{StaticResource FontFamily.Ui}"
-                       FontSize="{StaticResource FontSize.Body}"
-                       FontWeight="SemiBold"
-                       Foreground="{StaticResource Brush.Text}" />
+                       Style="{StaticResource Text.Section}" />
 
             <controls:CountPill x:Name="Pill"
                                 Grid.Column="2"
@@ -66,11 +64,16 @@
             -->
             <Button x:Name="GroupAction"
                     Grid.Column="4"
-                    MinWidth="76"
+                    MinWidth="80"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
                     Content="全选本组"
                     Style="{StaticResource Button.GroupAction}" />
         </Grid>
+
+        <!-- 分组头下沿：1px 描边把「分区」画实，比渐变底更稳 -->
+        <Border Height="1"
+                VerticalAlignment="Bottom"
+                Background="{StaticResource Brush.Line}" />
     </Grid>
 </UserControl>

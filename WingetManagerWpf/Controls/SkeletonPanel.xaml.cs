@@ -38,10 +38,12 @@ namespace WingetManagerWpf.Controls
                 row.Height = Metrics.RowHeight;
                 row.Margin = new Thickness(0);
 
+                // 占位块照着真实行的第一列做：19×19 圆角 5 的复选占位，
+                // 而不是一个 38px 的大圆块 —— 数据到达时形状不该跳变
                 var circle = new Border();
-                circle.Width = 38;
-                circle.Height = 38;
-                circle.CornerRadius = new CornerRadius(11);
+                circle.Width = 19;
+                circle.Height = 19;
+                circle.CornerRadius = new CornerRadius(5);
                 circle.Background = block1;
                 circle.HorizontalAlignment = HorizontalAlignment.Left;
                 circle.VerticalAlignment = VerticalAlignment.Center;
@@ -50,7 +52,7 @@ namespace WingetManagerWpf.Controls
 
                 var stack = new StackPanel();
                 stack.VerticalAlignment = VerticalAlignment.Center;
-                stack.Margin = new Thickness(67, 0, 0, 0);
+                stack.Margin = new Thickness(47, 0, 0, 0);
 
                 var nameBar = new Border();
                 nameBar.Height = 11;

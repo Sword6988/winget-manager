@@ -29,34 +29,39 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-def find_project_base(start):
-    """从脚本位置向上找「工程所在的父目录」。
+def find_project_dir(start):
+    """从脚本位置向上找被测工程目录（含 WingetManagerWpf.csproj 的 WingetManagerWpf 目录）。
 
-    约定：BASE 是**仓库目录的上一层**，被测工程固定在
-    ``BASE/WingetManagerWpf/WingetManagerWpf/``。
-    这样脚本放在 ``tools/``、``.workbuddy/checks/`` 或任何子目录里都能跑，
-    换一台机器也不用改路径——之前这里写死过 D:\\Program Files\\... 的绝对路径，
-    换个目录跑就直接失效。
+    兼容两种仓库布局：
+    - ``<repo>/WingetManagerWpf/WingetManagerWpf.csproj``                 （单层，当前仓库）
+    - ``<repo>/WingetManagerWpf/WingetManagerWpf/WingetManagerWpf.csproj``（两层，历史开发机布局）
+    这样脚本放在 ``tools/`` 或任何子目录里都能跑，换一台机器也不用改路径——
+    之前这里写死过 ``D:\\Program Files\\...`` 的绝对路径，换个目录跑就直接失效。
     """
-    marker = os.path.join("WingetManagerWpf", "WingetManagerWpf", "WingetManagerWpf.csproj")
+    markers = (
+        ("WingetManagerWpf", "WingetManagerWpf", "WingetManagerWpf.csproj"),
+        ("WingetManagerWpf", "WingetManagerWpf.csproj"),
+    )
     current = os.path.abspath(start)
     for _ in range(8):
-        if os.path.isfile(os.path.join(current, marker)):
-            return current
+        for parts in markers:
+            candidate = os.path.join(current, *parts)
+            if os.path.isfile(candidate):
+                return os.path.dirname(candidate)
         parent = os.path.dirname(current)
         if parent == current:
             break
         current = parent
-    # 找不到就退回「脚本在 <BASE>/<两层子目录>/ 下」的老约定
-    return os.path.dirname(os.path.dirname(os.path.abspath(start)))
+    sys.exit("[qa_verify] 找不到被测工程：从 %s 向上未发现 WingetManagerWpf/WingetManagerWpf.csproj"
+             % os.path.abspath(start))
 
 
-BASE = find_project_base(os.path.dirname(os.path.abspath(__file__)))
-PROJ = os.path.join(BASE, "WingetManagerWpf", "WingetManagerWpf")
+PROJ = find_project_dir(os.path.dirname(os.path.abspath(__file__)))
 ROOT_NS = "WingetManagerWpf"
 CS_NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 XAML_NS = "{http://schemas.microsoft.com/winfx/2006/xaml}"
-OUT_RAW = os.path.join(BASE, "WingetManagerWpf", "docs", "QA-REPORT-raw-data.md")
+# docs 与原始数据输出：工程目录上一级的 docs/（单层与两层布局下都成立）
+OUT_RAW = os.path.join(os.path.dirname(PROJ), "docs", "QA-REPORT-raw-data.md")
 
 ISSUES = []
 
@@ -94,6 +99,8 @@ def collect(ext):
 
 XAML_FILES = collect(".xaml")
 CS_FILES = collect(".cs")
+# 导出产物模板（Core/Templates.cs 从嵌入资源读）：文案一致性检查要把它们算进语料
+TMPL_FILES = collect(".tmpl")
 CSPROJ = os.path.join(PROJ, "WingetManagerWpf.csproj")
 
 # ════════════════════ E. csproj 完整性 ════════════════════
@@ -646,7 +653,9 @@ TEXT_CHECKS = [
 def check_texts():
     cs_all = "\n".join(read_text(p) for p in CS_FILES)
     xaml_all = "\n".join(read_text(p) for p in XAML_FILES)
-    corpus = cs_all + xaml_all
+    # 恢复 bat / HTML 清单的文案已迁入嵌入模板（Templates/*.tmpl），一并纳入语料
+    tmpl_all = "\n".join(read_text(p) for p in TMPL_FILES)
+    corpus = cs_all + xaml_all + tmpl_all
     for text, ref_file, ref_line in TEXT_CHECKS:
         # C# 里转义的引号按原样找不到：对 cd /d "%~dp0" 特判两种形态
         variants = [text]
@@ -656,7 +665,7 @@ def check_texts():
         ok = any(v in corpus for v in variants)
         if not ok:
             issue("MAJOR", "TEXT-MISMATCH", "文案", 0,
-                  "文案「%s」未在 C#/XAML 中逐字出现（原版 %s:%d）" % (text, ref_file, ref_line))
+                  "文案「%s」未在 C#/XAML/模板中逐字出现（原版 %s:%d）" % (text, ref_file, ref_line))
 
 
 # ════════════════════ 重点怀疑区 ════════════════════

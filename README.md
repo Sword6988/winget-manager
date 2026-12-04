@@ -5,8 +5,7 @@
 > 这是原 Python/PySide 版本（`WingetSoftwareManager`）的 C# WPF 复刻，UI 与功能逐项对齐。
 > 定位是**只导出、不导入**：本工具不会替你安装任何软件，安装动作只发生在恢复脚本由你亲手双击时。
 >
-> 📍 **所在分支**：`wpf-rewrite`。本仓库的 `master` 分支是 Python/PySide 原版，
-> `winui3-rewrite` 是另一条 WinUI 3 重写线；三个实现互不干扰，各自是一棵完整可构建的树。
+> 📍 **所在分支**：`wpf-rewrite`，本仓库唯一分支，也是默认分支。原 Python/PySide 版（`master`）与 WinUI 3 重写线（`winui3-rewrite`）已移除；如需追溯历史实现，可从 Git 提交记录查找。
 
 - 版本：2.18.2（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧的界面修订在此独立递增）
 - 界面语言：中文
@@ -25,7 +24,7 @@
 | 运行时 | .NET Framework 4.8（Win10 1903+ 自带） |
 | 包管理器 | winget 1.6+（随「应用安装程序 / App Installer」提供） |
 | 编译 | Visual Studio 2022（含 .NET 桌面开发负载）或 MSBuild 15+ |
-| 屏幕分辨率 | 940×600 起（推荐 1240×880） |
+| 屏幕分辨率 | 960×600 起（推荐 1240×880） |
 
 ---
 
@@ -50,7 +49,7 @@ build-release.bat
 
 > 这条离线路径不是理论方案：本工程最后一次构建就是用它产出的
 > `dist\WingetManager.exe`（约 330 KB，0 error / 0 warning），并用同一套工具链编译并跑通了
-> `tests/SelfTest`（445 项断言全通过）。
+> `tests/SelfTest`（455 项断言全通过）。
 
 > **手上没有 Windows 机器？** 推到 GitHub 后跑 `.github/workflows/build.yml`（已随仓库提供），
 > 在 Actions 的 Artifacts 里直接下载 `WingetManager-singlefile`。
@@ -74,7 +73,7 @@ msbuild WingetManagerWpf.sln /p:Configuration=Release /m
 用的 `FormattedText` 旧构造重载会在高 DPI 下按 1.0 量字（字被裁），已统一改为带 `PixelsPerDip`
 的重载（`CS0618` 一并消失）。
 
-**自测**（逻辑层 445 项断言，不需要 UI）：
+**自测**（逻辑层 455 项断言，不需要 UI）：
 
 ```bat
 tests\SelfTest\build-and-run.bat
@@ -145,12 +144,12 @@ Python 版的数据仍然互通。
 
 ## 导出产物
 
-以默认路径 `D:\apps.json` 为例，导出后同目录会出现三个文件（stem 同名）：
+默认导出到 **exe 所在目录下的「Export」文件夹**（自动创建，已存在则直接用；按 exe 真实位置定位，从任何工作目录启动都落 exe 旁）。导出后该文件夹内出现三个文件（stem 同名）：
 
 | 文件 | 编码 | 用途 |
 |---|---|---|
 | `apps.json` | UTF-8 **无 BOM**、2 空格缩进、LF | winget import 标准清单（主产物） |
-| `恢复-apps.bat` | **GBK + CRLF**（cmd 代码页 936） | 双击即恢复：自动执行 `winget import -i` |
+| `恢复-apps.bat` | **GBK + CRLF**（cmd 代码页 936） | 双击即恢复：先做环境准备（`winget upgrade --all` → 安装 Windows App Runtime → 更新 winget 预览版），再执行 `winget import -i` |
 | `无法自动重装清单-apps.html` | UTF-8 **无 BOM**、CRLF、单文件 | 可勾选的待办页：按软件/运行库分节，进度自动保存，每项可一键搜官网 |
 
 `apps.json` 结构（`Sources` 按源名字典序排列，所以 msstore 在 winget 前面）：
@@ -185,7 +184,7 @@ Python 版的数据仍然互通。
 |---|---|---|
 | `selection.json` | 勾选表（包 ID → bool） | ✅ 完全互通（严格布尔语义） |
 | `metadata-cache.json` | 元数据核查缓存（schema 1） | ✅ 完全互通 |
-| `settings.json` | 窗口几何 / 日志高度 / 分组 / 上次导出路径 | ⚠️ 原版用 QSettings 写注册表，不互通 |
+| `settings.json` | 窗口几何 / 分组 / 上次导出路径 | ⚠️ 原版用 QSettings 写注册表，不互通 |
 | `logs\app.log` | 运行日志（512KB × 2 轮转） | ✅ 同格式 |
 
 删除整个目录即可完全重置（勾选、缓存、设置一起清掉）。
@@ -204,7 +203,10 @@ WingetManagerWpf/
 │   ├── PRD.md                  # 需求文档
 │   ├── ARCHITECTURE.md         # 架构设计（含 §10 易错点、§11 实现偏差）
 │   ├── FEATURE-MAPPING.md      # 与原版的功能/UI 对应关系 + 已知差异
-│   └── UI-DESIGN.md            # v2「清朗 Azure」重设计说明（色彩/字体/间距/响应式/可用性）
+│   ├── UI-DESIGN-v5.md         # v5「瑞士工作台」当前设计说明（色彩/对比度/布局/组件/交互）
+│   ├── UI-DESIGN.md            # v2「清朗 Azure」历史设计说明（令牌契约仍成立，色值已被 v5 覆盖）
+│   ├── ui-v3/                  # v3「清单工作台」方案 + 可交互原型（部分落地）
+│   └── releases/               # 各版本发布说明；v2.18.2-wpf.md 记录 v4 主题
 ├── tests/SelfTest/             # 32 个用例的离线自测工程（控制台，链接源码）
 ├── tools/
 │   └── make_icon.py            # 一次性图标生成脚本（纯标准库）
@@ -213,11 +215,12 @@ WingetManagerWpf/
     ├── Assets/app.ico          # 由 make_icon.py 生成（256/64/48/32/16 五档）
     ├── App.xaml(.cs)           # 启动：单实例、全局异常兜底
     ├── Theme/                  # Tokens.xaml（设计令牌）+ Styles.xaml（控件样式）
-    ├── Core/                   # 配置、路径、日志、原子写盘、编码、进程、JSON
+    ├── Templates/              # 导出产物模板（恢复 bat / HTML 清单），嵌入 exe，占位符 {{KEY}}
+    ├── Core/                   # 配置、路径、日志、原子写盘、编码、进程、JSON、模板加载
     ├── Models/                 # Package / AppSettings / ExportResult …
     ├── Services/               # 扫描编排、表解析、元数据核查、导出产物
     ├── ViewModels/             # 主状态机、筛选、勾选、计数
-    ├── Controls/               # 行控件、吸顶头、日志面板、空态、骨架屏 …
+    ├── Controls/               # 行控件、吸顶头、空态、骨架屏（日志面板已停用，文件保留）…
     └── Views/                  # 主窗口 + 导出 / 关于 / winget 引导对话框
 ```
 
@@ -232,6 +235,7 @@ WingetManagerWpf/
 | `Ctrl+Shift+A` | 全不选 |
 | `Ctrl+I` | 反选 |
 | `Ctrl+E` | 导出配置 |
+| `Ctrl+L` | 打开运行日志文件（`Data\logs\app.log`） |
 | `F5` | 重新扫描（扫描中按 = 提示先取消） |
 | `Esc` | 清空搜索词（对话框里 = 关闭对话框） |
 | `↑ / ↓` | 列表内行间移动焦点 |
@@ -250,7 +254,7 @@ winget 的 COM 接口有**全局互斥**：同时跑两个 winget 命令会撞 `
 
 **日志里的中文是乱码**
 
-日志文件是 UTF-8；用记事本/VSCode 打开即可。「保存…」导出的日志也 UTF-8。
+日志文件是 UTF-8；用记事本/VSCode 打开即可（`Ctrl+L` 或「⋯ → 打开运行日志」直接打开）。
 恢复脚本必须保持 **GBK**——不要用编辑器「顺手」把它转成 UTF-8，cmd 在 936 代码页下会读成乱码。
 
 **导出失败 / 覆盖不了**

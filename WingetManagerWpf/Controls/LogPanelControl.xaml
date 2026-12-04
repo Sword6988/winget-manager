@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    日志面板：标题行 34 + 可滚动的着色日志区。上沿有 9px 抓手可拖高（90~420），
-    双击抓手或点「收起/展开」在 34 高与上次高度之间切换。
+    日志面板：标题行 36 + 可滚动的着色日志区。上沿有 9px 抓手可拖高（90~420），
+    双击抓手或点「收起/展开」在 36 高与上次高度之间切换。
+
+    ⚠ v6 起**没有任何界面引用本控件**：日志已整体移出窗口（浮层抽屉压住列表、
+    还自带一套工具条，视觉上与「清单为主」的界面抢地方），完整日志只写
+    Data\logs\app.log。文件保留是为了「独立日志窗口」那个方案能直接复用它的
+    日志批处理、着色与复制/另存逻辑 —— 若确定不再需要，可连同 Controls/*.cs
+    与 Core/Metrics.LogMin|LogMax|LogDefault|LogCollapsed 一起删除。
+
+    v5：标题行 34→36（11.5 的字号在 34 里会贴到上下描边），
+    分隔符由「·」改成 10px 的竖线 —— 与命令条、状态条的分隔语言统一。
 -->
 <UserControl x:Class="WingetManagerWpf.Controls.LogPanelControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -15,12 +24,12 @@
             CornerRadius="{StaticResource Corner.Card}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="34" />
+                <RowDefinition Height="36" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <!-- ══ 标题行 ══ -->
-            <Grid Grid.Row="0" Margin="16,0,14,0">
+            <Grid Grid.Row="0" Margin="16,0,12,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -53,27 +62,24 @@
                                FontFamily="{StaticResource FontFamily.Ui}"
                                FontSize="{StaticResource FontSize.Chip}"
                                Foreground="{StaticResource Brush.LogAct}" />
-                    <TextBlock Text=" · "
-                               FontSize="{StaticResource FontSize.Chip}"
-                               Foreground="{StaticResource Brush.Muted3}" />
+                    <Border Width="1" Height="10" Margin="10,0" VerticalAlignment="Center"
+                            Background="{StaticResource Brush.Line}" />
                     <TextBlock x:Name="LinkCopy"
                                Text="复制"
                                Cursor="Hand"
                                FontFamily="{StaticResource FontFamily.Ui}"
                                FontSize="{StaticResource FontSize.Chip}"
                                Foreground="{StaticResource Brush.LogAct}" />
-                    <TextBlock Text=" · "
-                               FontSize="{StaticResource FontSize.Chip}"
-                               Foreground="{StaticResource Brush.Muted3}" />
+                    <Border Width="1" Height="10" Margin="10,0" VerticalAlignment="Center"
+                            Background="{StaticResource Brush.Line}" />
                     <TextBlock x:Name="LinkSave"
                                Text="保存…"
                                Cursor="Hand"
                                FontFamily="{StaticResource FontFamily.Ui}"
                                FontSize="{StaticResource FontSize.Chip}"
                                Foreground="{StaticResource Brush.LogAct}" />
-                    <TextBlock Text=" · "
-                               FontSize="{StaticResource FontSize.Chip}"
-                               Foreground="{StaticResource Brush.Muted3}" />
+                    <Border Width="1" Height="10" Margin="10,0" VerticalAlignment="Center"
+                            Background="{StaticResource Brush.Line}" />
                     <TextBlock x:Name="LinkClear"
                                Text="清空"
                                Cursor="Hand"
@@ -83,11 +89,15 @@
                 </StackPanel>
             </Grid>
 
+            <!-- 标题行与正文之间一条极淡的分隔，日志区读作「面板里的另一块」 -->
+            <Border Grid.Row="0" Height="1" VerticalAlignment="Bottom"
+                    Background="{StaticResource Brush.LineSoft}" />
+
             <!-- ══ 日志正文 ══ -->
             <RichTextBox x:Name="LogBox"
                          Grid.Row="1"
                          Margin="0,0,0,4"
-                         Padding="16,0,10,0"
+                         Padding="16,6,10,0"
                          IsReadOnly="True"
                          IsDocumentEnabled="False"
                          BorderThickness="0"
@@ -98,7 +108,7 @@
                          VerticalScrollBarVisibility="Auto"
                          HorizontalScrollBarVisibility="Disabled"
                          VerticalContentAlignment="Top"
-                         SelectionBrush="{StaticResource Brush.AccentSoft}"
+                         SelectionBrush="{StaticResource Brush.AccentLine}"
                          CaretBrush="Transparent" />
 
             <!-- ══ 上沿抓手（9px，覆盖在标题行上方） ══ -->

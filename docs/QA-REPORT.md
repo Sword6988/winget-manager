@@ -1,5 +1,7 @@
 # QA-REPORT · WingetManagerWpf（复刻 Sword6988/winget-manager v2.18.0，C# + WPF + .NET Framework 4.8）
 
+> **文档状态**：本报告是分轮审计快照。§1–§9 的数字为当时快照，最终基线见 §10.4（432 项断言）、§11（445 项断言、exe 342,016 字节）与 **§14（当前基线：455 项断言、exe 327,168 字节）**。仓库于 2026-12-04 清理了分支（仅留 `wpf-rewrite`）、release 与 tag，本次清理不在本报告审计范围内。
+
 - 测试人：Edward（QA Engineer）
 - 日期：2025-11-14
 - 被测代码基线：`WingetManagerWpf/WingetManagerWpf/`（14 个 XAML + 56 个 C#，约 13,700 行，含测试期内工程师追加的 `Assets/app.ico` 与图标接线）
@@ -454,3 +456,142 @@ SHA256 `fa58936460175774ca04b77c7e73e5c85673d2ad0e816e272559a331d3764eb2`。
 ① Styles.xaml 必须定义全部五个字形资源；② 主窗口与三个对话框的 XAML 不得再出现
 `Content="□"` / `Content="✕"` / `Content="ⓘ"` 这类字体字符写法；③ 最大化/还原切换必须走
 `FindResource("Glyph.Window.Restore" / "...Maximize")`。基线 **445** 项断言全通过。
+---
+
+## 12. v5「瑞士工作台」界面重设计后的复验
+
+**范围**：只改「看起来如何」与「层级读法」。`Theme/Tokens.xaml`、`Theme/Styles.xaml`、
+`Views/MainWindow.xaml(.V3.cs)`、`Controls/`（PackageRow / GroupHeader / StickyGroupHeader /
+CountPill / LogPanel / EmptyStatePanel / SkeletonPanel）、`Views/ExportDialog`、`Views/AboutDialog`、
+`Core/Metrics.cs`。**未改动** `Core/`（除常量）、`Services/`、`ViewModels/`、`Models/` 的任何业务逻辑；
+命令、快捷键、右键菜单项、导出三产物（apps.json / 恢复 bat / HTML 清单）的格式与文案逐字未变。
+
+**关于本节数字**：§10.4 / §11 的快照仍然成立（那是 v4 时点的实测），本节给出 v5 之后的同一组指标。
+
+| 项目 | v5 实测 |
+|---|---|
+| `build-release.bat` | 4/4 OK，配置 Release · AnyCPU，**0 error / 0 warning**（脚本用 `/v:minimal`，输出中无 warning 行） |
+| 产物 | `dist\WingetManager.exe` **327,680 字节**（单文件，无依赖） |
+| SHA256 | `6b4a4f98d372ae848cff073e2bb4a880f4b7876fee02f70193ea48ed27ae911c` |
+| `tests/SelfTest/build-and-run.bat` | **445 / 445 PASS**（含 T41，无新增用例） |
+| `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41` |
+
+**MINOR 41 = 39 条 RES-UNUSED + 2 条 XAML-DUPNAME**，比 §10.4 的 39 条多 2 条，
+增量全部是 v5 新增令牌里当前未被引用的两个（按 §10.2「令牌契约不得删键」判定保留）；
+同时本轮删掉了自己新增但无人引用的 `Brush.Ok`（v5 前是 42 条）。2 条 DUPNAME 仍是
+`ControlTemplate` 内同名 `x:Name`（独立 namescope，无害）。
+
+**过程中修掉的两个真问题**（记在这里，避免下轮重犯）：
+
+1. **`ColumnDefinition.Width="{x:Static core:Metrics.VersionColumnWidth}"` → 运行期列表整块空白。**
+   `GridLength` 属性不吃 `double`，`x:Static` 不做隐式转换，加载 XAML 时抛
+   `XamlParseException`，异常被 `App.xaml.cs` 的全局兜底接住，窗口只剩空壳。
+   定位方式：读 `dist\Data\logs\app.log` 的完整异常栈。已在 `ARCHITECTURE.md` §8.3 前
+   补了说明——只有 `Height`/`Width`/`Thickness` 这类 `double` 属性才能走 `{x:Static}`。
+2. **`Muted2 #6E7681` 在勾选行底色 `#EAF2FB` 上只有 4.07:1（低于 4.5）。**
+   v5 给勾选行整行铺了浅蓝底，三级文字的对比度要按**这个底**重算而不是按白底；
+   改 `#666D77` 后 4.63:1，`NameOff`/`IdOff` 同步调到 `#5F6670`/`#6E7681`（6.22 / 4.59）。
+
+**界面侧实跑核对**（截图逐项比对，非自动化）：1240×880 默认窗与 960×700 窄窗各一轮 ——
+四层布局无重叠、搜索框在窄窗压到 ~200px 仍可用、分组折叠、分组批量勾选（55/55 →
+按钮转「全不选」）、浮动选择条入场、Toast、日志抽屉展开/收起、空态（搜索 `zzzz`）、
+导出对话框（含「覆盖导出」提示与 3 条 msstore 提示）、关于对话框，全部与原路径一致。
+
+**设计说明**：`docs/UI-DESIGN-v5.md`（色彩与实测对比度表、四档字号、栅格、组件规范、
+交互反馈、桌面端取舍）。
+
+---
+
+## 13. v6：运行日志移出界面后的复验
+
+**触发**：需求方看过 v5 实机效果后提出「日志不想在程序界面显示了，感觉不太好看」。
+判断是**位置问题而非样式问题**——抽屉是压在列表下沿的覆盖层，还自带标题行、拖拽把手与
+复制/保存/清空/收起四个动作，等于在主界面里再嵌一个小应用。日志本质是排障产物，不是常驻信息。
+
+**范围**：`Views/MainWindow.xaml(.cs)`、`Views/MainWindow.V3.cs`、`ViewModels/IMainShell.cs`、
+`Theme/Styles.xaml`（删 `Content.Log` 字形）、`Core/Metrics.cs`（仅注释）。
+**未动**：`Core/AppLogger`（文件日志与轮转不变）、`Services/`、`Models/`、导出三产物、全部业务逻辑。
+
+| 项目 | v6 实测 |
+|---|---|
+| `build-release.bat` | 4/4 OK，`Release / AnyCPU`，**0 error / 0 warning** |
+| 产物 | `dist\WingetManager.exe` **327,168 字节**（比 v5 少 512 B —— 文件大小按 512 B 对齐，删掉的那条覆盖层与一个 `DataTemplate` 落在一个页内） |
+| SHA256 | `bb263cad81ca710417834964bd46e0f6f67a530388b5171c709fb63e7b1bc219` |
+| `tests/SelfTest` | **445 / 445 PASS** |
+| `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41`（与 §12 同口径：39 条未引用令牌 + 2 条模板内同名 `x:Name`） |
+
+**保留的东西（没有「把功能删掉」）**
+
+| 能力 | 现在的位置 |
+|---|---|
+| 进度 / 结果 | 状态条左侧一行（`正在扫描 · 已用 X.Xs`、`筛选出 54 / 共 178 项`），与 v5 完全一致 |
+| 出错可见 | 状态点与文案变红 + `N 个警告 / N 个错误` 徽章（日志移出后这是错误提示**唯一**的常驻入口） |
+| 完整日志 | `Data\logs\app.log`（512KB × 2 轮转，格式不变），四条入口：点状态文案 / 点徽章 / `Ctrl+L` / ⋯ 菜单「打开运行日志」 |
+| 日志内容 | `AppLogger` 一字未改，`LogEmitted` 仍在，只是订阅方从「面板渲染」换成「计数」 |
+
+**口径变化**：徽章原先统计面板里那 2000 条内存日志（启动以来累计，靠「清空」按钮归零）；
+现在改为订阅 `LogEmitted` 累加，**每次开扫清零**，含义变成「本轮扫描期间出现的警告/错误」。
+这是必要的：没有「清空」按钮之后，必须有一个自然的归零点，扫描起点是最合理的那个。
+
+**实跑验证**（UIA 点击，非人工）：
+
+1. 正常扫描：178 项（可重装 82 = 软件 54 + 运行库 28，不支持 96），状态条无「日志」按钮，四层布局无浮层；
+2. ⋯ 菜单 6 项：勾选当前视图全部 / 全不选 / 反选 / 导出配置… / 打开数据目录 / **打开运行日志（Ctrl L）**；
+3. 点「打开运行日志（Ctrl L）」→ 实际拉起记事本并打开 `dist\Data\logs\app.log`（系统默认程序链路可用）；
+4. 故障路径：以 `WPM_WINGET_EXE=C:\no-such-winget.exe` 启动 → 状态条红点 + 「未检测到 winget，无法扫描已安装软件」
+   + 右侧红色徽章 **1 个错误**；点徽章同样打开 `app.log`；
+5. 关闭：`Winget 软件管家退出（exit=0）`，无未处理异常（`app.log` 无 ERROR 行）。
+
+**保留但未被引用的代码**：`Controls/LogPanelControl.xaml(.cs)` 与
+`Core/Metrics.LogDrawerHeight/LogMin/LogMax/LogDefault/LogCollapsed` 仍在仓库里，
+供「独立日志窗口」方案复用；`LogPanelControl.xaml` 头部已写明整体删除的条件，
+`AppSettings.LogHeight/LogExpanded` 字段保留（读回默认值、不再写入）以保证 `settings.json` 兼容。
+
+---
+
+## 14. v6.1：交付前源码审计（3 个真 bug + 2 处观感 + 死代码清理）
+
+**为什么在实跑全绿之后还要再查一遍**：截图与手动点击只能证明「看起来对」。这一类缺陷有三个共同点——
+**不抛异常、不进日志、只在特定顺序下才现形**：按钮没接线只是"点了没反应"；勾选改了不落盘要等到
+"改完退出再进来"才看得见；BOM 垃圾只在某些 winget 输出上出现。所以这一轮改的是**逐行读改动**，
+并把能静态判定的都变成断言（`T42`），而不是再跑一遍人眼。
+
+### 14.1 查到的问题与修法
+
+| # | 级别 | 现象 | 根因 | 修法 |
+|---|---|---|---|---|
+| 1 | **BLOCKER** | 浮动选择条上的「反选」「清空」点了**完全没反应** | 按钮在 XAML 里、`WireEvents()` 里没订阅 `Click`（v5 把选择条搬进 XAML 时漏接） | `WireEvents` 里接 `InvertVisible()` / `ClearAllSelection()`；文案改走 `Strings.ButtonClearSelection`（不再硬编码「清空」） |
+| 2 | **BLOCKER** | 反选 / 撤销后退出再启动，勾选**回到操作前** | 两条路径都是「绕过 ViewModel 直接写 `CheckedMap`」再用 `RefreshCounts()` 收尾；它只重算计数、**不置脏**，300ms 防抖与关窗前的 `FlushSelection()` 都认为没变化 → `selection.json` 不写 | 新增 `MainViewModel.CommitSelectionChange()`（`MarkSelectionDirty()` + `RefreshCounts()`），撤销与反选都改调它 |
+| 3 | MAJOR | 个别包的名称/ID 前面多出「锘」之类乱码前缀，并带进日志 | `EncodedText` 三档兜底里 `StrictGbk/ansi/Gbk.GetString(raw)` 没传 `offset`：跳过 BOM 判断后仍从第 0 字节解，BOM 被当正文 | 三处统一 `GetString(raw, offset, raw.Length - offset)` |
+| 4 | MINOR | 分段器里「全部 181」同色同重，扫读时分不清哪个是名字 | 标签与计数拼成一个字符串塞给 `Content` | 拆成两个 `TextBlock`：标签是主语，计数 `SemiBold` + `Opacity 0.62` 退成附注；刷新只改计数文本，不重建内容树 |
+| 5 | MINOR | 选择条 / Toast 出现得"硬"，且 `UpdateSelectionBar` 每次勾选都重设一次 `Visibility` | 无入场动效；`show == 上次` 时也照写一遍 `Visibility` | `AnimateSlideIn()`：Opacity + `TranslateTransform.Y`（合成层，不触发布局），140ms 淡入 / 170ms 上移 8~10px，`CubicEase`；**只在 hidden→shown 播一次**；`SystemParameters.ClientAreaAnimation == false`（远程桌面 / 关闭动画 / 减少动画）时直接落终态 |
+| 6 | — | 死代码：`ApplyResponsivePageMargin` 改写的 `Thickness.Page*` 资源已无人引用；`IMainShell.SetLogCollapsed` 无实现方；`_settings.LogHeight/LogExpanded` 关窗还回写 | v5/v6 换版后残留 | 全部删除（资源键按「令牌契约不得删键」保留），`AppSettings` 字段保留只为读回兼容 |
+
+**顺带统一的口径**：`ClearAllSelection()` 现在同时服务选择条「清空」、⋯ 菜单「全不选」、
+`Ctrl+Shift+A`——三处文案说的都是「全不选」，就不该有三份实现。作用域沿用 `SetAll`：
+有搜索/分组筛选时只清当前视图（UI 文案已写明「当前视图」）；`SelectedCount == 0` 时只提示、
+**不留撤销快照**（空的清空操作不该覆盖掉上一次真正可撤销的动作）。
+
+### 14.2 新增回归哨兵 T42（10 项断言）
+
+`MainWindow` 要 WPF 才能实例化，自测工程链接不了它，所以接线类缺陷只能靠**源码断言**兜：
+
+- 选择条两个按钮都有 `Click` 订阅，且 `ClearAllSelection` / `InvertVisible` 确实存在；
+- `ClearAllSelection()` 在 V3 里出现 ≥2 处（菜单与按钮共用，不是各写一遍）；
+- `_vm.CommitSelectionChange()` 出现 ≥2 处（撤销 + 反选），且 V3 里**不再**出现 `_vm.RefreshCounts();`；
+- `Strings.ButtonClearSelection` 存在，且按钮文案取自它。
+
+### 14.3 本轮实测
+
+| 项目 | v6.1 实测 |
+|---|---|
+| `build-release.bat` | 4/4 OK，`Release / AnyCPU`，**0 error / 0 warning** |
+| 产物 | `dist\WingetManager.exe` **327,168 字节**（单文件，无依赖） |
+| SHA256 | `44644ce69264ad3c072d43ba61be8957259b5200d7f171d0cab011bfc93f931a` |
+| `tests/SelfTest` | **455 / 455 PASS**（445 + T42 的 10 项） |
+| `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41`（口径同 §12/§13） |
+| 实跑 | 启动 → `winget --version` 307ms → 列表 13,476ms，178 项（可重装 82 = 软件 54 + 运行库 28，不支持 96）→ 关窗 `exit=0`，`app.log` 无 ERROR 行 |
+
+> 这一轮的 checker 没有新增 MINOR：改动的两个观感项（分段计数、入场动效）都落在既有的样式与
+> `MainWindow.V3.cs` 里，没有引入新令牌；删掉的是无人引用的方法，不是令牌键。
+

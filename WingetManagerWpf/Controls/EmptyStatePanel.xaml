@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    空态面板：72 圆 + 放大镜 + 两行说明 + 「清除筛选」按钮。
-    六种文案由 Strings 提供，这里只负责画。
+    空态面板：64 圆 + 放大镜 + 一段说明 + 「清除筛选」按钮。
+    六种文案由 Core/Strings 提供，这里只负责画。
+
+    v5 的两处调整：
+      · 图标由 72 缩到 64、放大镜由 30 缩到 26：空态是「一段说明 + 一个出口」，
+        图标只做视觉锚点，压过说明文字反而把注意力从「怎么解决」上挪走。
+      · 说明文字 13 / 行高 21、限宽 420：中文句子超过 30 字不换行读起来会串行，
+        420 正好在「两行读完一句」的范围内。
 -->
 <UserControl x:Class="WingetManagerWpf.Controls.EmptyStatePanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -10,45 +16,44 @@
 
     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
 
-        <!-- 72 圆底 + 放大镜：放在同一个 Grid 里居中叠放，
+        <!-- 64 圆底 + 放大镜：放在同一个 Grid 里居中叠放，
              用负边距叠层会在 StackPanel 里被压扁，不可靠 -->
-        <Grid Width="72" Height="72" HorizontalAlignment="Center">
+        <Grid Width="64" Height="64" HorizontalAlignment="Center">
             <Ellipse Fill="{StaticResource Brush.AccentSoft}" />
 
-            <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Ellipse Width="17"
-                         Height="17"
+            <Grid Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Ellipse Width="15"
+                         Height="15"
                          HorizontalAlignment="Left"
                          VerticalAlignment="Top"
-                         Margin="4,5,0,0"
+                         Margin="3,4,0,0"
                          Stroke="{StaticResource Brush.Accent}"
-                         StrokeThickness="2" />
-                <Path Data="M18.5,19.5 L25,26"
+                         StrokeThickness="1.8" />
+                <Path Data="M16,16.8 L21.6,22.4"
                       Stroke="{StaticResource Brush.Accent}"
-                      StrokeThickness="2"
+                      StrokeThickness="1.8"
                       StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" />
             </Grid>
         </Grid>
 
         <TextBlock x:Name="MessageText"
-                   Width="460"
-                   Margin="0,16,0,0"
+                   Width="420"
+                   Margin="0,18,0,0"
                    HorizontalAlignment="Center"
                    TextAlignment="Center"
                    TextWrapping="Wrap"
                    FontFamily="{StaticResource FontFamily.Ui}"
                    FontSize="{StaticResource FontSize.Body}"
-                   LineHeight="22"
+                   LineHeight="21"
                    Foreground="{StaticResource Brush.Muted}" />
 
         <Button x:Name="ClearButton"
-                Height="36"
-                Padding="18,0"
-                Margin="0,16,0,0"
+                Height="34"
+                Padding="16,0"
+                Margin="0,18,0,0"
                 HorizontalAlignment="Center"
                 Content="清除筛选"
-                Visibility="Collapsed"
                 Style="{StaticResource Button.Outline}" />
     </StackPanel>
 </UserControl>

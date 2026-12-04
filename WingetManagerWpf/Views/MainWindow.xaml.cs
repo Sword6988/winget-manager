@@ -86,10 +86,12 @@ namespace WingetManagerWpf.Views
 
             InitializeComponent();
 
-            // 顺序很关键：日志面板必须先订阅 AppLogger，ViewModel 构造里那几条
-            // （「已恢复上次的分组筛选」等）才进得了面板
-            LogPanel.AttachLogger(_log);
-            LogPanel.FlashRequested += delegate(string message) { Flash(message); };
+            // v6：日志不再进界面，但仍要先订阅 AppLogger —— ViewModel 构造里那几条
+            // （「已恢复上次的分组筛选」等）也要参与警告/错误计数，否则启动期的警告会漏掉
+            if (_log != null)
+            {
+                _log.LogEmitted += OnLogEmitted;
+            }
 
             _settingsStore = new SettingsStore(AppPaths.SettingsFile, _log);
             _settings = _settingsStore.Load();
@@ -125,8 +127,6 @@ namespace WingetManagerWpf.Views
             WireEvents();
             RestoreWindowGeometry();
 
-            LogPanel.RestoreLayout(_settings.LogHeight, _settings.LogExpanded);
-
             Loaded += OnLoaded;
             SizeChanged += OnSizeChanged;
             Closing += OnClosing;
@@ -140,7 +140,7 @@ namespace WingetManagerWpf.Views
         private void ApplyStaticText()
         {
             Title = Strings.WindowTitle;
-            TitleGradient.Text = Strings.WindowTitle;
+            AppTitleText.Text = Strings.WindowTitle;
             TagText.Text = Strings.AppTag;
 
             SearchPlaceholder.Text = Strings.SearchPlaceholder;
@@ -149,7 +149,7 @@ namespace WingetManagerWpf.Views
             ScanButton.Content = Strings.ButtonScan;
             ExportButton.Content = Strings.ButtonExport;
             InvertButton.Content = Strings.ButtonInvert;
-            ClearSelectionButton.Content = "清空";
+            ClearSelectionButton.Content = Strings.ButtonClearSelection;
 
             AboutButton.ToolTip = "关于 " + Strings.WindowTitle;
             MinimizeButton.ToolTip = "最小化";
@@ -166,6 +166,12 @@ namespace WingetManagerWpf.Views
         {
             ScanButton.Command = _vm.ScanOrCancelCommand;
             ExportButton.Command = _vm.ExportCommand;
+
+            // 浮动选择条上的两个次级动作：只在这一条可见时才有意义（有勾选），
+            // 所以不走 ViewModel 的 RelayCommand，直接接在这里。
+            // 语义必须与 Ctrl+I / Ctrl+Shift+A 完全一致，否则同名的两个入口会给出两种结果。
+            InvertButton.Click += delegate { InvertVisible(); };
+            ClearSelectionButton.Click += delegate { ClearAllSelection(); };
 
             SearchBox.TextChanged += OnSearchTextChanged;
             ClearSearchButton.Click += OnClearSearchClick;
@@ -184,15 +190,6 @@ namespace WingetManagerWpf.Views
 
             StickyHeader.RenderTransform = _stickyLift;
             StickyHeader.JumpRequested += delegate { ScrollToGroup(StickyHeader.GroupTitle); };
-
-            // v3：日志面板从「常驻一行」改成「按需抽屉」，高度不再参与布局保存
-            LogPanel.CollapseChanged += delegate
-            {
-                if (LogPanel.IsCollapsed)
-                {
-                    SetLogDrawerVisible(false);
-                }
-            };
         }
 
         private void RestoreWindowGeometry()
@@ -294,6 +291,10 @@ namespace WingetManagerWpf.Views
             {
                 _scanStartedUtc = DateTime.UtcNow;
                 _scanTimer.Start();
+
+                // 徽章口径 = 「本轮扫描期间出现的警告/错误」。每次开扫清零，
+                // 否则上一次的警告会一直挂在状态条上，永远消不掉
+                ResetLogCounters();
             }
             else
             {
@@ -1007,28 +1008,13 @@ namespace WingetManagerWpf.Views
                     _flatRows[i].SetCompact(narrow);
                 }
 
-                // v2 响应式留白：宽窗 24px 呼吸感、窄窗 14px 保内容宽度。
-                // XAML 里的页面边距全部走 DynamicResource 引用 Thickness.Page*，
-                // 所以这里直接改 Application 级资源就能全局生效，不用遍历控件。
-                ApplyResponsivePageMargin(narrow);
+                // 页面左右边距从 v3 起固定 16（见 Metrics.PagePadding），不再随窗宽换挡 ——
+                // 边距忽宽忽窄会让人误以为窗口在抖，窄窗靠裁剪列来省空间。
+                // 这里原先还会改写 Application 级的 Thickness.Page* 资源，但没有任何 XAML
+                // 引用它们（全是字面量），属于既有常量又没人读的死代码，已删除。
             }
 
             _stickyDirty = true;
-        }
-
-        /// <summary>
-        /// 切换页面级边距令牌（舒适 ↔ 紧凑）。与 Tokens.xaml 的默认值保持一致，
-        /// 保证设计器预览、首帧、切换后三者看到的是同一套数值。
-        /// </summary>
-        private void ApplyResponsivePageMargin(bool compact)
-        {
-            // v3：页面边距固定 16，不再随窗宽换挡。
-            // 边距忽宽忽窄会让人误以为窗口在抖；窄窗要省空间，靠裁剪列来实现。
-            var resources = Application.Current.Resources;
-            var pad = new Thickness(Metrics.PagePadding, 0, Metrics.PagePadding, 0);
-            resources["Thickness.Page"] = pad;
-            resources["Thickness.PageTop"] = new Thickness(Metrics.PagePadding, 8, Metrics.PagePadding, 0);
-            resources["Thickness.PageGap"] = new Thickness(Metrics.PagePadding, 8, Metrics.PagePadding, 0);
         }
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -1087,7 +1073,7 @@ namespace WingetManagerWpf.Views
 
             if (ctrl && e.Key == Key.L)
             {
-                SetLogDrawerVisible(!IsLogDrawerVisible());
+                OpenLogFile();
                 e.Handled = true;
                 return;
             }
@@ -1109,13 +1095,6 @@ namespace WingetManagerWpf.Views
 
             if (e.Key == Key.Escape)
             {
-                if (IsLogDrawerVisible())
-                {
-                    SetLogDrawerVisible(false);
-                    e.Handled = true;
-                    return;
-                }
-
                 if ((SearchBox.Text ?? string.Empty).Length > 0)
                 {
                     SearchBox.Clear();
@@ -1183,15 +1162,9 @@ namespace WingetManagerWpf.Views
 
         public void ShowAbout()
         {
-            string exportPath = AppPaths.DefaultExportPath(_settings.ExportPath);
+            string exportPath = AppPaths.DefaultExportPath();
             AboutDialog.ShowAbout(this, exportPath, AppPaths.SelectionFile,
                                   _log != null ? _log.FilePath : null, BuildDiagnosticText());
-        }
-
-        public void SetLogCollapsed(bool collapsed)
-        {
-            // v3：日志是覆盖式抽屉，收起 = 整条隐藏（不是缩到 34 高）
-            SetLogDrawerVisible(!collapsed);
         }
 
         public void RequestBackgroundRelayout()
@@ -1225,7 +1198,7 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
-            string initialPath = AppPaths.DefaultExportPath(_settings.ExportPath);
+            string initialPath = AppPaths.DefaultExportPath();
 
             var dialog = new ExportDialog(
                 selected,
@@ -1257,8 +1230,6 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
-            _settings.LogHeight = (int)Math.Round(LogPanel.ExpandedHeight);
-            _settings.LogExpanded = !LogPanel.IsCollapsed;
             _settings.Category = _vm.ActiveCategory;
 
             _settingsStore.Save(_settings);
@@ -1312,8 +1283,6 @@ namespace WingetManagerWpf.Views
             }
 
             _settings.Maximized = WindowState == WindowState.Maximized;
-            _settings.LogHeight = (int)Math.Round(LogPanel.ExpandedHeight);
-            _settings.LogExpanded = !LogPanel.IsCollapsed;
             _settings.Category = _vm.ActiveCategory;
 
             _settingsStore.Save(_settings);
@@ -1324,7 +1293,10 @@ namespace WingetManagerWpf.Views
             _vm.Shutdown();
             WaitForScanShutdown();
 
-            LogPanel.AttachLogger(null);
+            if (_log != null)
+            {
+                _log.LogEmitted -= OnLogEmitted;
+            }
         }
 
         /// <summary>

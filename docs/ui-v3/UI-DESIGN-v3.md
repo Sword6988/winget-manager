@@ -1,8 +1,8 @@
 # UI 设计方案 v3「清单工作台」<span style="color:#7b8496;font-weight:400;font-size:14px">· v3.2</span>
 
-> 对象：Winget 软件管家 WPF 版（现网 v2.18.0 / 主题「清朗 Azure」）
+> 对象：Winget 软件管家 WPF 版（设计基线 v2.18.0 / 主题「清朗 Azure」；当前线上为 v2.18.2 / v4「Win11 原生」）
 > 交付物：本规格书 + 可交互原型 `prototype.html`（浏览器直接打开，无依赖）
-> 状态：设计待评审 → 确认后按 §9 落地到 XAML
+> 状态：部分落地 —— 列表优先布局与上下文选择条已实装（`MainWindow.V3.cs` / `ListPresenter.cs`）；导出右侧 Sheet 等未落地，见文末偏差表。当前主题以 v4 为准（`../releases/v2.18.2-wpf.md`），品牌色方向沿用 Azure，但已收敛为 Win11 系统蓝 `#0067C0`。
 > 前序文档：`../UI-DESIGN.md`（v2 令牌说明，本方案在其基础上演进，旧键名延续）
 > 版本：v3.0 方向 → v3.1 补交互漏洞 → v3.2 修实现缺陷（见文末两张修订表）
 

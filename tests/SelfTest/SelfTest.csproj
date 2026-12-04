@@ -67,5 +67,22 @@
     <!-- ══════ 自测代码 ══════ -->
     <Compile Include="Program.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 导出模板：被测代码（Core/Templates.cs）从**本程序集**读嵌入资源，
+         而本工程是源码级编译（不引用主 exe），所以模板也要链一份进来。
+         LogicalName 与主工程保持一致（主工程显式指定同名，见 WingetManagerWpf.csproj） -->
+    <EmbeddedResource Include="..\..\WingetManagerWpf\Templates\restore-bat.tmpl">
+      <Link>Templates\restore-bat.tmpl</Link>
+      <LogicalName>restore-bat.tmpl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\WingetManagerWpf\Templates\uninstallable.html.tmpl">
+      <Link>Templates\uninstallable.html.tmpl</Link>
+      <LogicalName>uninstallable.html.tmpl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\WingetManagerWpf\Templates\uninstallable-empty.html.tmpl">
+      <Link>Templates\uninstallable-empty.html.tmpl</Link>
+      <LogicalName>uninstallable-empty.html.tmpl</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

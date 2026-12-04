@@ -126,21 +126,22 @@
 | `WingetManagerWpf/app.manifest` | DPI 感知（PerMonitorV2）+ `requestedExecutionLevel=asInvoker` + 支持 Win10/11 `compatibility` |
 | `WingetManagerWpf/App.xaml` | 合并 `Theme/Tokens.xaml` + `Theme/Styles.xaml`；无 `StartupUri`（用代码启动） |
 | `WingetManagerWpf/App.xaml.cs` | 单实例 Mutex + 命名管道激活、全局异常兜底、日志初始化、`Main()` 编排 |
-| `WingetManagerWpf/AssemblyInfo.cs` | `AssemblyVersion/FileVersion = 2.18.1.0`（与 `Core/AppVersion.cs` 同步） |
+| `WingetManagerWpf/AssemblyInfo.cs` | `AssemblyVersion/FileVersion = 2.18.2.0`（与 `Core/AppVersion.cs` 同步） |
 
 ### 2.2 `Core/`（无 UI 依赖）
 
 | 文件 | 职责 |
 |---|---|
-| `Core/AppVersion.cs` ★ | `public const string Version = "2.18.1"`（单一来源，关于框/日志/诊断都用它） |
-| `Core/AppPaths.cs` ★ | `%LOCALAPPDATA%\WingetManager` 下 `selection.json` / `metadata-cache.json` / `settings.json` / `logs\app.log`；导出默认路径推导（上次 → `D:\apps.json` → 文档 → 用户目录） |
+| `Core/AppVersion.cs` ★ | `public const string Version = "2.18.2"`（单一来源，关于框/日志/诊断都用它） |
+| `Core/AppPaths.cs` ★ | `%LOCALAPPDATA%\WingetManager` 下 `selection.json` / `metadata-cache.json` / `settings.json` / `logs\app.log`；导出默认路径 = **exe 目录\Export\**（自动建目录，建不出才回退 `D:\apps.json` → 文档 → 用户目录） |
 | `Core/AppConfig.cs` ★ | 读 `WPM_WINGET_EXE` / `WPM_COMMAND_TIMEOUT`(10~3600,180) / `WPM_CACHE_TTL`(0~3600,60) / `WPM_META_TTL_DAYS`(0~3650,90)；`FindWinget()`（env → `PATH` → `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`）；**探测失败不抛到顶层**，记 `WingetError` 供引导 |
 | `Core/AppException.cs` ★ | `AppException` + `ConfigInvalidException` / `WingetNotFoundException` / `WingetCommandFailedException` / `ScanCancelledException` / `BadRequestException`；每个带 `UserMessage`（中文可读） |
 | `Core/AtomicFile.cs` ★ | `WriteTextAtomic(path, text, Encoding)` / `WriteAllBytesAtomic` / `WriteJsonAtomic`：同目录 `*.tmp` → `FileStream.Flush(true)` → `File.Replace`（无目标时 `File.Move`）→ 失败清理 tmp |
-| `Core/AppLogger.cs` ★ | 文件日志（`logs\app.log`，512KB×2 轮转，`yyyy-MM-dd HH:mm:ss [LEVEL] msg`）+ `LogEmitted` 事件（供 UI 日志面板）；数据目录不可写时降级为纯内存 |
+| `Core/AppLogger.cs` ★ | 文件日志（`logs\app.log`，512KB×2 轮转，`yyyy-MM-dd HH:mm:ss [LEVEL] msg`）+ `LogEmitted` 事件（v6 起只供状态条的警告/错误徽章计数，**日志正文不再进界面**）；数据目录不可写时降级为纯内存 |
 | `Core/EncodedText.cs` ★ | `Decode(byte[])` 多编码回退；`DisplayWidth(string)` / `CharWidth`（East Asian Width 表）；`\r\n` 规范化 |
-| `Core/Metrics.cs` ★ | 布局常量单一来源：行 46、组头 42、标题栏 52、底栏 58、统计卡 104×70、复选框 20、胶囊 20、版本列 110、日志 90~420（默认 150）、窗口 1240×880 / 最小 940×600、窄窗阈值 1080、边缘缩放 7、圆角 16 |
+| `Core/Metrics.cs` ★ | 布局常量单一来源（v5 值）：行 50、分组头 40、标题栏 48、命令条 56、状态条 34、选择条 48、复选框 20、胶囊 20、版本列 104、窗口 1240×880 / 最小 960×600、窄窗阈值 1080、边缘缩放 7、圆角 10。v6 起日志抽屉相关常量（`LogDrawerHeight` / `LogMin|LogMax|LogDefault|LogCollapsed`）与统计卡常量已无界面引用，保留待复用 |
 | `Core/Strings.cs` ★ | **全部中文文案**（与原文逐字对齐）+ 格式化助手（副标题/底栏/空态/日志行） |
+| `Core/Templates.cs` ★ | 导出产物模板加载器：`Templates/*.tmpl` 以嵌入资源打进 exe（`LogicalName` 即文件名），读取时换行统一 CRLF、结尾补一个 CRLF；`Fill()` 是**单遍** `{{KEY}}` 占位符替换（值不被二次扫描） |
 | `Core/SettingsStore.cs` ★ | `settings.json` 读写：窗口 X/Y/W/H、最大化、日志高度、日志展开、上次分组、上次导出路径；损坏回退默认值 |
 | `Core/Json/JsonValue.cs` ★ | 轻量 JSON 树（Null/Bool/Number/String/Array/Object），严格类型判断（`IsBool`/`TryGetBool`） |
 | `Core/Json/JsonWriter.cs` ★ | 输出 2 空格缩进、`\u` 不转义非 ASCII（`ensure_ascii=False` 等价）、键序保留插入顺序、尾随换行 |
@@ -187,11 +188,11 @@
 
 | 文件 | 职责 |
 |---|---|
-| `Views/MainWindow.xaml` | 8 层结构（标题栏/头部/工具条/胶囊/列表卡/日志/底栏）+ 遮罩层（吸顶头、flash） |
-| `Views/MainWindow.xaml.cs` | 实现 `IMainShell`；窗口拖动/最大化/窄窗适配；绑定快捷键；右键菜单；吸顶头 `ScrollChanged`；日志面板拖高 |
+| `Views/MainWindow.xaml` | **四层结构**（标题栏 48 / 命令条 56 / 列表卡 / 状态条 34）+ 浮层（吸顶头、选择条、Toast） |
+| `Views/MainWindow.xaml.cs` | 实现 `IMainShell`；窗口拖动/最大化/窄窗适配；绑定快捷键；右键菜单；吸顶头 `ScrollChanged`；**日志文件入口**（`OpenLogFile`，状态条点击 / 徽章 / `Ctrl+L` / ⋯ 菜单四处共用） |
 | `Views/ListPresenter.cs` | 由「可见分组数据」命令式构建/更新 `GroupSectionControl` + `PackageRowControl`，维护 `RowIndex`（key → 行控件）与组位置表（吸顶用） |
 | `Views/ExportDialog.xaml(.cs)` | 560px 两页对话框：表单页（路径/更改…/覆盖提示/msstore 提示/主按钮）+ 成功页（✓/文件清单/双提示/打开文件夹/关闭） |
-| `Views/AboutDialog.xaml(.cs)` | 版本 2.18.1、复制诊断信息、打开数据文件夹 |
+| `Views/AboutDialog.xaml(.cs)` | 版本 2.18.2、复制诊断信息、打开数据文件夹 |
 | `Views/WingetGuideDialog.xaml(.cs)` | 三按钮引导（打开应用商店 / 复制下载地址 / 知道了）—— `MessageBox` 无法三按钮自定义，必须自建 |
 
 ### 2.7 `Controls/`
@@ -208,7 +209,7 @@
 | `Controls/GroupHeaderControl.xaml(.cs)` | 36px：折叠三角 + 标题 + `CountPill` + 一个「全选本组 ⇄ 全不选」按钮 |
 | `Controls/GroupSectionControl.xaml(.cs)` | 组头 + 内容 `StackPanel`（折叠 = `Visibility.Collapsed`） |
 | `Controls/StickyGroupHeader.xaml(.cs)` | 覆盖在滚动视口顶部的浮层组头（含阴影渐变） |
-| `Controls/LogPanelControl.xaml(.cs)` | 日志面板：标题行（圆点/运行日志/收起/复制/保存…/清空）+ `RichTextBox` 着色 + 自动滚底 + 拖高条 |
+| `Controls/LogPanelControl.xaml(.cs)` | ⚠ **v6 起无界面引用**（日志移出窗口）：标题行 + `RichTextBox` 着色 + 自动滚底 + 拖高条。文件保留供「独立日志窗口」方案复用，其 XAML 头部已注明可整体删除的条件 |
 | `Controls/EmptyStatePanel.xaml(.cs)` | 空态（圆形图标 + 多行文案 + 「清除筛选」按钮） |
 | `Controls/SkeletonPanel.xaml(.cs)` | 6 行灰块 + `Opacity` 呼吸动画 |
 
@@ -317,7 +318,7 @@ namespace WingetManagerWpf.Models
 ```csharp
 namespace WingetManagerWpf.Core
 {
-    public static class AppVersion { public const string Version = "2.18.1"; }
+    public static class AppVersion { public const string Version = "2.18.2"; }
 
     public static class AppPaths
     {
@@ -327,7 +328,7 @@ namespace WingetManagerWpf.Core
         public static string SelectionFile     { get; }// selection.json（与原版同路径同格式）
         public static string MetadataCacheFile { get; }// metadata-cache.json（同路径同格式）
         public static string SettingsFile      { get; }// settings.json（已知差异）
-        public static string DefaultExportPath(string lastExportPath);  // 上次 → D:\apps.json → 文档 → 用户目录
+        public static string DefaultExportPath();  // exe目录\Export\apps.json（自动建目录）→ D:\apps.json → 文档 → 用户目录
         public static bool   DataDirWritable { get; }  // 不可写时降级内存态
     }
 
@@ -845,7 +846,7 @@ Rebuild(keepScroll):
 | 1 | PRD §P0-F-3 写 `Packages` 含 `PackageIdentifier` / `Version`；**原版只写 `PackageIdentifier`**（`profiles.py:54`） | **按原版实现（只写 PackageIdentifier）**：winget import schema 中 `Version` 可选，写死版本会在该版本从源下架后导致 `--ignore-unavailable` 之外的失败，且与「功能对等 + 产物互通」冲突。记录进 FEATURE-MAPPING「已知差异」。（**已向主理人报备，若要求写 Version 只需加一行**） |
 | 2 | 「无法自动重装清单」范围：PRD 文字含糊 | **用全部非可重装包**（`qt_ui.py:1194` 的 `self.app.packages if not p.reinstallable`），不是勾选项。勾选项里不可能有不可重装包 |
 | 3 | 分组胶囊是否持久化「全部」 | 原版 `_save_window_state` 写 `view/category`，`None` 存 `""`；恢复时若该组不存在回落「全部」。按此实现 |
-| 4 | 日志面板「展开/收起」与「高度」双持久化 | `view/logHeight`（90~420，默认 150）+ `view/logExpanded`；收起时卡片高度固定 34 |
+| 4 | 日志面板「展开/收起」与「高度」双持久化 | 原版 `view/logHeight`（90~420，默认 150）+ `view/logExpanded`。v3 把常驻面板改成覆盖式抽屉后只剩「是否展开」；**v6 起日志整体移出窗口，这两个字段仍在 `settings.json` 里（保持文件兼容，`SettingsStore` 照常读回默认值），但不再写入** |
 | 5 | 单实例激活方式 | 原版 `QLocalServer`；WPF 用 `Local\` Mutex + 命名管道 `WingetManagerWpf.Activate` 发 `SHOW`，第一实例收到后 `ShowWindow`+`SetForegroundWindow`（行为对等，实现不同，属可接受差异） |
 | 6 | 每次 `RuntimeCache.Put` 立即落盘 vs 节流 | 保持原版「立即落盘」（富化线程随时可能被取消，不能攒）；写失败只记日志 |
 | 7 | 元数据核查没有 UI 开关 | 已定（主理人裁定 ⑥）：不加开关，与原版对等 |
@@ -894,7 +895,9 @@ Rebuild(keepScroll):
   - `Styles.xaml` 三类按钮（primary/outline/soft）+ 搜索框 + 竖滚动条 + 右键菜单 + ToolTip；
   - `App.OnStartup`：`ShutdownMode=OnMainWindowClose`，启动空 `MainWindow` 显示 1240×880 窗口；
   - `Metrics.cs` 用 `public const double/int`，XAML 通过 `{x:Static core:Metrics.RowHeight}` 引用（**禁止硬编码重复数字**）。
-- **验收**：VS 打开 0 错误 0 警告；F5 出现空白窗口，尺寸 1240×880、最小 940×600；`{StaticResource Brush.Accent}` 可解析；`Tokens.xaml` 键名与 §8.2 表一一对应（QA 脚本比对）。
+    **唯一例外**：`RowDefinition.Height` / `ColumnDefinition.Width` 是 `GridLength`，`x:Static` 返回 `double` 不做隐式转换，
+    写了会在加载期抛 `XamlParseException`（v5 踩过：列表整块空白）——这两处只能写字面数值，并在注释里注明与 `Metrics.cs` 同步。
+- **验收**：VS 打开 0 错误 0 警告；F5 出现空白窗口，尺寸 1240×880、最小 960×600；`{StaticResource Brush.Accent}` 可解析；`Tokens.xaml` 键名与 §8.2 表一一对应（QA 脚本比对）。
 
 #### T02 Core 基础设施（无 UI 依赖）
 - **源文件**：`Core/AppPaths.cs`、`Core/AppConfig.cs`、`Core/AppException.cs`、`Core/AtomicFile.cs`、`Core/AppLogger.cs`、`Core/EncodedText.cs`（解码部分）、`Core/Strings.cs`（先落 70% 文案）、`Core/SettingsStore.cs`、`Core/Json/JsonValue.cs`、`Core/Json/JsonWriter.cs`、`Core/Json/JsonReader.cs`、`Models/AppSettings.cs`
@@ -995,6 +998,7 @@ Rebuild(keepScroll):
   - 取消：`cts.Cancel()` → 状态 `Ready`(有旧数据) / `Cancelled`；flash「已取消扫描 · 稍候可重新扫描」；`F5` 扫描中只 flash「扫描进行中，请点「取消扫描」中断」；防重入 flash「上一轮扫描仍在收尾，请稍候」；
   - 失败不弹模态：`ScanFailed` + 保留旧数据 + 日志 error；`WingetNotFoundException` → `NoWinget` + `WingetGuideDialog`（打开应用商店 `ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1` / 复制 `https://github.com/microsoft/winget-cli/releases` / 知道了）；
   - 日志面板：标题行（6px 圆点 + 「运行日志」+ 收起|展开 + 复制 + 保存… + 清空）；条目 `HH:mm:ss` 时间戳 `LOG_TS` + 正文按 tag 着色（info `LOG_FG` / success `LOG_OK` / skip `LOG_SKIP` / fail|error `LOG_FAIL` / done `LOG_DONE` 加粗）；**用户手动上滚时不强制滚底**（判 `VerticalOffset >= ExtentHeight - ViewportHeight - 4`）；拖高 90~420（上沿 9px 抓手，`Cursor=SizeNS`）、双击折叠，高度与展开态进 `settings.json`；
+    （**v6 变更**：这一段描述的是 T09 阶段的常驻日志面板，后经 v3 改为覆盖式抽屉、v6 整体移出窗口。现在界面只保留「本轮警告/错误」徽章与日志文件入口，见 §8.2 与 `docs/UI-DESIGN-v5.md`。）
   - 空态文案按 `Strings` 六种分支（NoWinget / Cancelled / ScanFailed / 扫描中 / 未发现可重装的软件 / 搜索无结果），搜索无结果时显示「清除筛选」按钮。
 - **验收**：真机端到端 —— 启动 → 骨架屏 → 列表 → 副标题与计数正确；点取消 ≤0.5s 回到 `Ready` 且日志有 skip 行；把 `WPM_WINGET_EXE` 指向乱路径 → `NoWinget` + 引导框三按钮可用；日志复制/保存/清空/拖高/双击折叠全部正常；扫描中所有批量按钮 disabled。
 
@@ -1013,8 +1017,8 @@ Rebuild(keepScroll):
 - **源文件**：`Services/ExportProfiles.cs`、`Views/ExportDialog.xaml(.cs)`、`Core/Strings.cs`（导出文案）
 - **关键行为**
   - `BuildManifest`：键序严格 `$schema` → `CreationDate` → `Sources` → `WinGetVersion`；`CreationDate` = `DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz")`；`Sources` 按 `winget`/`msstore` **字典序**（`winget` < `msstore` 按原版 `sorted()`，即 `msstore` 在前！**按原版 `sorted(by_source.items())` 的字典序 = `msstore` 先**）；空组不写；`Packages` 只含 `PackageIdentifier`（见 §5-1）；
-  - `BuildRestoreBat`：文本模板逐行对齐 `_render_restore_bat`（`@echo off` / `chcp 936 >nul` / `title 恢复软件清单` / `cd /d "%~dp0"` / `where winget` 检查 / `net session` 管理员检查 / 提示语 / `winget import -i "%~dp0<name>" --accept-package-agreements --accept-source-agreements --ignore-unavailable` / `pause`）；`Path.GetFileName` + `%`→`%%`；GBK 编码用 `Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)`，抛 `BadRequestException("文件名里有 emoji 等 GBK 无法表示的字符，请改用中文/英文/数字后重试。")`；`\r\n` 连接 + 结尾 `\r\n`；
-  - `BuildUninstallableHtml`：**单文件 HTML**（原版是 txt，本项目有意改版）。为什么不用 txt：这份东西唯一的用途是「重装后照着把软件一个个装回来」，纯文本只能给「名称 + 版本」，说不出「还剩几个没装」「哪些其实不用装」。HTML 把进度条、可勾选待办、按用途分节、搜官网按钮、打印样式全部做成现成的。结构：`<h1>` + meta（导出时间 / 总数）+ 三张统计卡（待装 / 已装好 / 完成度）+ 进度条 + 筛选（全部/未装/已装）+ 搜索框 + 两节（普通软件 / 系统组件·运行库，后者带「多数不用单独装」提示）+ `<li class="item">`（`input[type=checkbox][data-key]` + 名称 + 版本 + 类型标签 + `搜官网` 链接）+ footer（清空勾选）。**类型标签三态**：`商店应用`（IdKind.Msix）/ `无独立安装包`（Registry，默认情况，不再逐项写说明）/ `源不可用`（winget 形态，附「可按 ID 搜官方下载页：<id>」）。**三条硬约束**：①单文件零外部资源（CSS/JS 内联、图标用字符）—— 新机器常常没网；②勾选存 `localStorage['wpm.uninstallable.'+key]`，全部操作包 `try/catch`（`file://` 下个别浏览器禁止 localStorage，不能因此让整页脚本挂掉）；③所有用户数据过 `HtmlText()` 转义（`&` 必须第一个换，否则会二次转义）。`data-name`（搜索用）只放名称+版本，**内部路径（`ARP\…`/`msix\…`）只留在 data-key 里当存储键，不作为可见文本**。不做列对齐、不引用外部字体；打印时隐藏交互元素、`li` 加 `break-inside:avoid`；
+  - `BuildRestoreBat`：脚本骨架在**嵌入模板** `Templates/restore-bat.tmpl`（占位符 `{{JSON_NAME}}`×2 / `{{COUNT}}` / `{{MS_TIP}}`，由 `Core/Templates.Fill` 单遍填充；改文案/命令直接编辑模板，不必碰 C#）。安全逻辑仍在代码侧：`Path.GetFileName` + `%`→`%%`；GBK 编码用 `Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)`，抛 `BadRequestException("文件名里有 emoji 等 GBK 无法表示的字符，请改用中文/英文/数字后重试。")`；CRLF 由模板加载器统一保证（结尾恰好一个 `\r\n`）；内容要点：`@echo off` / `chcp 936 >nul` / `title 恢复软件清单` / `cd /d "%~dp0"` / `where winget` 检查 / `net session` 管理员检查 / 提示语 / **导入前环境准备三步（有意差异，原版无）**：`winget upgrade --all` → `winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget` → `powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-AppxPackage -Path 'https://aka.ms/getwingetpreview' -ForceApplicationShutdown"` / `winget import -i "%~dp0<name>" --accept-package-agreements --accept-source-agreements --ignore-unavailable` / `pause`；
+  - `BuildUninstallableHtml`：**单文件 HTML**（原版是 txt，本项目有意改版）。页面骨架/CSS/JS 在**嵌入模板** `Templates/uninstallable.html.tmpl`（占位符 `{{TOTAL}}` / `{{STAMP}}` / `{{SECTIONS}}`；空清单走独立模板 `uninstallable-empty.html.tmpl`——空页没有统计卡/导航/脚本，本来就没东西可交互）；分节数据由 `AppendHtmlSection` 生成后填入。为什么不用 txt：这份东西唯一的用途是「重装后照着把软件一个个装回来」，纯文本只能给「名称 + 版本」，说不出「还剩几个没装」「哪些其实不用装」。HTML 把进度条、可勾选待办、按用途分节、搜官网按钮、打印样式全部做成现成的。结构：`<h1>` + meta（导出时间 / 总数）+ 三张统计卡（待装 / 已装好 / 完成度）+ 进度条 + 筛选（全部/未装/已装）+ 搜索框 + 两节（普通软件 / 系统组件·运行库，后者带「多数不用单独装」提示）+ `<li class="item">`（`input[type=checkbox][data-key]` + 名称 + 版本 + 类型标签 + `搜官网` 链接）+ footer（清空勾选）。**类型标签三态**：`商店应用`（IdKind.Msix）/ `无独立安装包`（Registry，默认情况，不再逐项写说明）/ `源不可用`（winget 形态，附「可按 ID 搜官方下载页：<id>」）。**三条硬约束**：①单文件零外部资源（CSS/JS 内联、图标用字符）—— 新机器常常没网；②勾选存 `localStorage['wpm.uninstallable.'+key]`，全部操作包 `try/catch`（`file://` 下个别浏览器禁止 localStorage，不能因此让整页脚本挂掉）；③所有用户数据过 `HtmlText()` 转义（`&` 必须第一个换，否则会二次转义）。`data-name`（搜索用）只放名称+版本，**内部路径（`ARP\…`/`msix\…`）只留在 data-key 里当存储键，不作为可见文本**。不做列对齐、不引用外部字体；打印时隐藏交互元素、`li` 加 `break-inside:avoid`；
   - `WriteAll`：`apps.json` → bat（失败仅记 fail 日志**不中断**）→ txt（`allPackages` 无不可重装包时跳过；失败仅记日志）；
   - 对话框 560px：表单页（渐变标题「导出配置」+ 9pt 灰描述含勾选数 + 路径行 `TextBox`(只读，Consolas 8.6pt, 高 36) + 「更改…」+ hint 行 + 「取消」/主按钮 38 高）；目标已存在 → hint 琥珀 `WARN` + 主按钮文案「覆盖导出」；否则 `MUTED2` + 「立即导出」；含 msstore → hint 追加 `· 含 M 个 msstore 包（恢复时可能需登录商店）`；
   - 成功页：46×46 渐变 ✓ 徽章 + 「已导出 N 个软件包」+ 文件清单（`清单文件/恢复脚本/待装页面` + 文件名，ToolTip 全路径，Consolas 8.5pt）+ 双提示语（有 bat → 「重装系统后不必记命令 —— 双击「恢复软件.bat」…」；有 html → 「「无法自动重装清单.html」是那份软件的手动待办页…」）+ 「导出后打开文件夹」（默认勾选）+ 「关闭」；
@@ -1024,7 +1028,7 @@ Rebuild(keepScroll):
 #### T12 关于对话框 + 完整引导 + 日志另存
 - **源文件**：`Views/AboutDialog.xaml(.cs)`、`Views/WingetGuideDialog.xaml(.cs)`（若 T09 未完成则在此收口）、`Views/MainWindow.xaml.cs`（日志「保存…」）、`Core/Strings.cs`（诊断文案）
 - **关键行为**
-  - 关于框 560px：44×44 渐变图标 + 「Winget 软件管家」+ `版本 2.18.1`（取 `AppVersion.Version`，**单一来源**）+ 说明行 + 三按钮（复制诊断信息 / 打开数据文件夹 / 关闭）；
+  - 关于框 560px：44×44 渐变图标 + 「Winget 软件管家」+ `版本 2.18.2`（取 `AppVersion.Version`，**单一来源**）+ 说明行 + 三按钮（复制诊断信息 / 打开数据文件夹 / 关闭）；
   - 诊断信息内容：版本、winget 版本、OS 版本、架构、数据目录、勾选数、包数、日志尾部摘要（≥ 8 行）；
   - 「打开数据文件夹」→ `Process.Start("explorer.exe", AppPaths.DataDir)`；
   - 日志「保存…」→ `SaveFileDialog`（默认 `用户目录\winget-manager-yyyyMMdd-HHmm.log`）→ UTF-8 写盘 → flash「日志已保存：xxx.log」；空日志 → flash「日志还是空的」。
@@ -1073,75 +1077,97 @@ WingetManagerWpf.Controls       → TitleBarControl/StatCard/CountPill/CheckBoxE
 **硬纪律**：`Core/ Models/ Services/ ViewModels/` **禁止** `using System.Windows` / `System.Windows.Controls` / `PresentationFramework` / `WindowsBase` / `System.Windows.Media`。
 唯一允许的是 `System.Windows.Input.ICommand`（在 `System.dll`）与 `System.ComponentModel.INotifyPropertyChanged`（`System.dll`）。
 
-### 8.2 设计令牌映射表（`qt_common.py` → `Theme/Tokens.xaml`）
+### 8.2 设计令牌映射表（`Theme/Tokens.xaml`，**v5 值**）
 
-| Python 常量 | 值 | XAML 键 | 类型 |
+> 左列是原版 Qt `qt_common.py` 的常量名，只用于追溯「这个令牌原本是给谁用的」；
+> 中间列是**当前 v5 的实际取值**——v5 起数值与原版常量**有意不同**（见 `docs/UI-DESIGN-v5.md` §3 色彩系统与 §3.4 实测对比度）。
+> 键名契约：v2~v5 用过的键全部保留（含 `Color.*` 与未被引用的令牌），
+> 删键会让 `tools/qa_verify.py` 的 `REQUIRED_TOKEN_KEYS` 自查直接 FAIL。键名大小写敏感，实际写法是 `Brush.LogBg` 这类「前缀 + PascalCase」。
+
+| Python 常量 | v5 值 | XAML 键 | 类型 |
 |---|---|---|---|
-| `BG` | `#F4F5FA` | `Brush.BG` | SolidColorBrush |
-| `CARD` | `#FFFFFF` | `Brush.CARD` | |
-| `LINE` | `#E8EAF3` | `Brush.LINE` | |
-| `LINE_SOFT` | `#F1F2F8` | `Brush.LINE_SOFT` | |
-| `TEXT` | `#181C28` | `Brush.TEXT` | |
-| `MUTED` | `#6A7183` | `Brush.MUTED` | |
-| `MUTED2` | `#9AA1B5` | `Brush.MUTED2` | |
-| `MUTED3` | `#C3C8D8` | `Brush.MUTED3` | |
-| `ACCENT` | `#6366F1` | `Brush.ACCENT` / `Color.ACCENT` | |
-| `ACCENT_2` | `#8B5CF6` | `Brush.ACCENT_2` | |
-| `ACCENT_DEEP` | `#4F46E5` | `Brush.ACCENT_DEEP` | |
-| `ACCENT_SOFT` | `#EEF0FF` | `Brush.ACCENT_SOFT` | |
-| `ACCENT_LINE` | `#D9DCFF` | `Brush.ACCENT_LINE` | |
-| `WARN` / `WARN_BG` / `WARN_LINE` | `#B45309` / `#FFF8E8` / `#F5E2BB` | `Brush.WARN` / `Brush.WARN_BG` / `Brush.WARN_LINE` | |
-| `ERR` | `#C53030` | `Brush.ERR` | |
-| `LOG_BG` / `LOG_FG` / `LOG_TS` / `LOG_HEAD` / `LOG_ACT` / `LOG_SEL` | `#FBFCFE` / `#39404F` / `#A6ADBE` / `#6A7183` / `#8A93A6` / `#E4E8FF` | `Brush.LOG_BG` … `Brush.LOG_SEL` | |
-| `LOG_OK` / `LOG_SKIP` / `LOG_FAIL` / `LOG_DONE` / `LOG_SCROLL` | `#0B7A55` / `#6D4FD0` / `#C53030` / `#4F46E5` / `#DCE0EC` | `Brush.LOG_OK` … `Brush.LOG_SCROLL` | |
-| `SURFACE` / `SURFACE_2` / `SURFACE_3` | `#FFFFFF` / `#FAFBFD` / `#FAFBFE` | `Brush.SURFACE` / `Brush.SURFACE_2` / `Brush.SURFACE_3` | |
-| `BORDER_HOVER` | `#CDD2E2` | `Brush.BORDER_HOVER` | |
-| `ROW_HOVER` / `ROW_ALT` | `#F7F8FE` / `#E9EBF4` | `Brush.ROW_HOVER` / `Brush.ROW_ALT` | |
-| `NAME_OFF` / `ID_OFF` | `#A9B1C0` / `#C3C9D6` | `Brush.NAME_OFF` / `Brush.ID_OFF` | |
-| `CHK_RING_HOVER` | `#DFE2F0` | `Brush.CHK_RING_HOVER` | |
-| `TAG_DIM_FG`/`BG`/`LINE` | `#98A0B1`/`#F2F4F9`/`#E7EAF3` | `Brush.TAG_DIM_FG` / `Brush.TAG_DIM_BG` / `Brush.TAG_DIM_LINE` | |
-| `TAG_SRC_FG`/`BG`/`LINE` | `#6D4FD0`/`#F3F0FE`/`#E5DFFB` | `Brush.TAG_SRC_FG` / `Brush.TAG_SRC_BG` / `Brush.TAG_SRC_LINE` | |
-| `PILL_RING` / `PILL_RING_FULL` | `#F1F3F9` / `#C9CDFB` | `Brush.PILL_RING` / `Brush.PILL_RING_FULL` | |
-| `GRAD_H1` / `GRAD_H2` | `#F8F9FE` / `#EFF1FA` | `Brush.GRAD_H1` / `Brush.GRAD_H2` | |
-| `HEAD_TOP` / `HEAD_BOT` | `#FBFDFF` / `#F8F9FD` | `Brush.HEAD_TOP` / `Brush.HEAD_BOT` | |
-| `CHIP_BG` | `#F1F2F8` | `Brush.CHIP_BG` | |
-| `LINK_FG` / `LINK_FG_OFF` / `LINK_FG_HOVER` | `#535B6E` / `#9AA3B5` / `#AEB5C4` | `Brush.LINK_FG` … | |
-| `CHEV` | `#8A93A6` | `Brush.CHEV` | |
-| `SCROLL` / `SCROLL_HI` | `#D2D6E4` / `#B8BED2` | `Brush.SCROLL` / `Brush.SCROLL_HI` | |
-| `SKEL_1` / `SKEL_2` | `#E8EBF3` / `#EFF1F7` | `Brush.SKEL_1` / `Brush.SKEL_2` | |
-| `GLASS` / `GLASS_2` / `GLASS_BORDER` / `GLASS_INPUT` | `rgba(255,255,255,.78)` / `.82` / `rgba(232,234,243,.95)` / `rgba(250,251,253,.92)` | `Brush.GLASS` / `Brush.GLASS_2` / `Brush.GLASS_BORDER` / `Brush.GLASS_INPUT` | SolidColorBrush（A=200/209/242/235） |
-| `HL_BG` / `HL_FG` | `#FDE68A` / `#7C2D12` | `Brush.HL_BG` / `Brush.HL_FG` | |
-| 主按钮渐变 | `ACCENT → ACCENT_2`（135°） | `Brush.AccentGradient`（`StartPoint=0,0` `EndPoint=1,1`） | LinearGradientBrush |
-| hover / pressed | `#575AF0→#7C4FF2` / `#4F46E5` | `Brush.AccentGradientHover` / `Brush.ACCENT_DEEP` | |
-| `FONT_FAMILY` | `HarmonyOS Sans SC` → 回退 `Microsoft YaHei UI` | `Font.UI`（`FontFamily`，运行时按 `Fonts.SystemFontFamilies` 覆写 `App.Resources["Font.UI"]`） | |
-| `MONO_FAMILY` | `Consolas` | `Font.Mono` | |
-| 字号 | 19/17/16/15pt 标题族，10pt 名称，9.5pt 正文，9pt 辅助，8.8pt 小字，8.5pt 日志/ID | `FontSize.Title`(19) `FontSize.DialogTitle`(17) `FontSize.Stat`(16) `FontSize.Name`(10) `FontSize.Body`(9.5) `FontSize.Aux`(9) `FontSize.Small`(8.8) `FontSize.Mono`(8.5) | `sys:Double` |
-| 圆角 | 16 壳/卡、12 统计卡/日志卡、10 按钮/输入框、9 次按钮、7 菜单项、6 标签、15 胶囊 | `Radius.Card`(16) `Radius.Inner`(12) `Radius.Button`(10) `Radius.Soft`(9) `Radius.Tag`(6) `Radius.Pill`(15) | `CornerRadius` |
+| `BG` | `#F4F5F7` | `Brush.Bg` / `Color.Bg` | SolidColorBrush |
+| `CARD` | `#FFFFFF` | `Brush.Card` | |
+| —（v5 新增） | `#F7F9FB` | `Brush.Band` | 条带面：分组头 / 日志抽屉标题行 |
+| `LINE` | `#E3E6EA` | `Brush.Line` | |
+| `LINE_SOFT` | `#EEF0F3` | `Brush.LineSoft` | |
+| —（v5 新增） | `#D2D7DE` | `Brush.LineStrong` | 输入框 / 白底胶囊的强描边 |
+| `TEXT` | `#14171C` | `Brush.Text` | 白底 17.9:1 |
+| `MUTED` | `#565E68` | `Brush.Muted` | 白底 7.0:1 |
+| `MUTED2` | `#666D77` | `Brush.Muted2` | 白底 5.2:1 / 勾选行底 4.6:1 |
+| `MUTED3` | `#9AA0A8` | `Brush.Muted3` | 仅用于装饰性圆点 |
+| `ACCENT` | `#0B5CAB` | `Brush.Accent` / `Color.Accent` | 白字 6.7:1 / 白底文字 6.7:1 |
+| `ACCENT_2` | `#3C86C9` | `Brush.Accent2` / `Color.Accent2` | |
+| `ACCENT_DEEP` | `#084A8C` | `Brush.AccentDeep` / `Color.AccentDeep` | 按下 / 强调文字 |
+| `ACCENT_SOFT` | `#E8F1FB` | `Brush.AccentSoft` | 计数胶囊、来源标签底 |
+| `ACCENT_LINE` | `#BFD6EC` | `Brush.AccentLine` | |
+| `WARN` / `WARN_BG` / `WARN_LINE` | `#8A5A00` / `#FFF8E6` / `#F0DFB4` | `Brush.Warn` / `Brush.WarnBg` / `Brush.WarnLine` | |
+| `ERR` | `#C42B1C` | `Brush.Err` | |
+| `LOG_BG` / `LOG_FG` / `LOG_TS` / `LOG_HEAD` / `LOG_ACT` | `#FBFBFC` / `#2B3038` / `#8C939C` / `#4A5159` / `#5F6670` | `Brush.LogBg` … `Brush.LogAct` | |
+| `LOG_OK` / `LOG_SKIP` / `LOG_FAIL` / `LOG_DONE` | `#107C10` / `#0B5CAB` / `#C42B1C` / `#0B5CAB` | `Brush.LogOk` … `Brush.LogDone` | 选中行底色直接用 `Brush.AccentSoft` |
+| `SURFACE` / `SURFACE_2` / `SURFACE_3` | 已退役 | 改用 `Brush.Card`（卡）/ `Brush.Band`（条带）/ `Brush.Glass`（输入框底） | 三者都是 `#FFFFFF`~`#F7F9FB` 实色，v5 不再用半透明 |
+| `BORDER_HOVER` | `#D2D7DE` | 改用 `Brush.LineStrong` | 键名合并 |
+| `ROW_HOVER` / `ROW_ALT` | `#F5F7FA` / `#F7F8FA` | `Brush.RowHover` / `Brush.RowAlt` | |
+| —（v5 新增） | `#EAF2FB` | `Brush.RowSelected` | 勾选行整行铺底 |
+| `NAME_OFF` / `ID_OFF` | `#5F6670` / `#6E7681` | `Brush.NameOff` / `Brush.IdOff` | 6.2:1 / 4.6:1（v4 是 `#979797`=2.9:1） |
+| `CHK_RING_HOVER` | `#7A828C` | 改用 `Brush.CheckLine` | 未勾选描边，3.6:1 过 WCAG 1.4.11 的 3:1 |
+| `TAG_DIM_FG`/`BG`/`LINE` | `#6E7681`/`#F3F5F8`/`#E6E9ED` | `Brush.TagDimFg` / `Brush.TagDimBg` / `Brush.TagDimLine` | |
+| `TAG_SRC_FG`/`BG`/`LINE` | `#0B5CAB`/`#E8F1FB`/`#C6DAEE` | `Brush.TagSrcFg` / `Brush.TagSrcBg` / `Brush.TagSrcLine` | 与主色同源（v4 是紫色 `#6D4FD0`） |
+| `PILL_RING` / `PILL_RING_FULL` | `#E3E6EA` / `#0B5CAB` | `Brush.PillRing` / `Brush.PillRingFull` | |
+| —（v5 新增） | `#DCEAF8` | `Brush.PillFill` | 计数胶囊的比例填充 |
+| `GRAD_H1` / `GRAD_H2` | `#FAFBFC` / `#F4F6F8` | `Brush.GradH1` / `Brush.GradH2` | 渐变已退役，值保留为实色的两端 |
+| `HEAD_TOP` / `HEAD_BOT` | `#FAFBFC` / `#F7F8FA` | `Brush.HeadTop` / `Brush.HeadBot` / `Color.HeadTop` / `Color.HeadBot` | 供 `GradientStop.Color` 取值 |
+| `CHIP_BG` | `#EFF1F4` | `Brush.ChipBg` | |
+| `LINK_FG` / `LINK_FG_OFF` / `LINK_FG_HOVER` | 已退役 | 改用 `Brush.BarText2` / `Brush.Muted3` / `Brush.Accent` | 语义键替代 |
+| `CHEV` | 已退役 | 改用 `Brush.Muted` | 语义键替代 |
+| `SCROLL` / `SCROLL_HI` | `#C9CED5` / `#A7AEB7` | `Brush.Scroll` / `Brush.ScrollHi` | 轨道 12 / 可见滑块 6 / 圆角 3 |
+| `SKEL_1` / `SKEL_2` | `#E6E8EC` / `#F1F3F5` | `Brush.Skel1` / `Brush.Skel2` | |
+| `GLASS` / `GLASS_BORDER` / `GLASS_INPUT` | `#FFFFFF` / `#E3E6EA` / `#FFFFFF` | `Brush.Glass` / `Brush.GlassBorder` / `Brush.GlassInput` | 实色，`A=255` |
+| `HL_BG` / `HL_FG` | `#FFF0B8` / `#5E4600` | `Brush.HighlightBg` / `Brush.HighlightFg` | 搜索命中高亮 |
+| 主按钮底 | `#0B5CAB` | `Brush.BrandSolid` / `Brush.AccentGradient`（键名保留，值为实色） | SolidColorBrush |
+| hover / pressed | `#0F6BC4` / `#084A8C` | `Brush.BrandSolidHover` / `Brush.AccentDeep` | |
+| 浮动选择条 | `#FFFFFF` / `#14171C` / `#565E68` / `#E3E6EA` / `#F5F7FA` / `#EFF1F4` | `Brush.Bar` / `BarText` / `BarText2` / `BarLine` / `BarHover` / `BarOnSelected` | |
+| 分段器 | `#E9ECEF` / `#FFFFFF` / `#D2D7DE` | `Brush.SegTrack` / `Brush.SegOn` / `Brush.SegOnLine` | 三层明度差 16 / 33，125% DPI 下 1px 不被吃 |
+| 焦点环 | `#0B5CAB` | `Brush.FocusRing` / `Color.FocusRing` | 1.5px 环也要看得见 |
+| 投影色 | `#101828` | `Color.ShadowFx` | `DropShadowEffect.Color` 只吃 `Color` |
+| `FONT_FAMILY` | `Segoe UI Variable Text` → `Segoe UI` → `HarmonyOS Sans SC` → `Microsoft YaHei UI` → `Microsoft YaHei` | `FontFamily.Ui` | 运行时按 `Fonts.SystemFontFamilies` 覆写 `App.Resources` |
+| `MONO_FAMILY` | `Cascadia Mono` → `Consolas` → `Courier New` | `FontFamily.Mono` | 版本号 / 包 ID / 状态条信息簇 |
+| 字号 | 标题 14 / 大标题 15·20 / 行主名 13.5 / 正文 12.5·13 / 控件 12 / 辅助 11·11.5 | `FontSize.Titlebar`(14) `FontSize.Title`(15) `FontSize.DialogTitle`(20) `FontSize.Row`(13.5) `FontSize.Body`(13) `FontSize.Sub`/`Aux`(12.5) `FontSize.Seg`/`Small`(12) `FontSize.Status`/`RowId`/`Log`/`Chip`(11.5) `FontSize.Micro`/`Tag`(11) | `sys:Double`，全部取 0.5 的倍数 |
+| 圆角 | 卡片 10、控件 6、标签 4、胶囊全圆 11、内嵌 8 | `Corner.Card`(10) `Corner.Bar`/`Corner.Row`(6) `Corner.Tag`(4) `Corner.Pill`(11) `Corner.Inner`/`Corner.Menu`(8) `Corner.SelectionBar`(10) | `CornerRadius` |
 
-### 8.3 常量（统一放 `Core/Metrics.cs`，XAML 用 `{x:Static}`）
+### 8.3 常量（统一放 `Core/Metrics.cs`）
 
-| 常量 | 值 | 说明 |
+> `RowDefinition.Height` / `ColumnDefinition.Width` 吃的是 `GridLength`，
+> XAML 里**不能**写 `{x:Static core:Metrics.RowHeight}`（`x:Static` 返回 `double`，不做隐式转换，
+> 加载期直接抛 `XamlParseException`）。这几处只能写数值，并在注释里注明「改这里时同步 `Metrics.cs`」；
+> 其余场合（Height/Width/Thickness 等 `double` 属性）一律走 `{x:Static}`。
+
+| 常量 | v5 值 | 说明 |
 |---|---|---|
 | `WindowWidth` / `WindowHeight` | 1240 / 880 | 默认尺寸 |
-| `WindowMinWidth` / `MinHeight` | 940 / 600 | 125% 缩放的 1366×768 也要放得下底栏 |
-| `TitleBarHeight` | 52 | |
-| `BottomBarHeight` | 58 | |
-| `RowHeight` | 46 | |
-| `GroupHeaderHeight` | 42 | |
-| `StatCardWidth` / `Height` | 104 / 70 | |
-| `CheckBoxSize` | 20 | 不可勾选行用 31px 占位 |
-| `PillHeight` | 20 | |
-| `VersionColumnWidth` | 110 | |
-| `LogMinHeight` / `LogMaxHeight` / `LogDefaultHeight` | 90 / 420 / 150 | |
-| `LogCollapsedHeight` | 34 | 收起时卡片高度 |
-| `NarrowWidthThreshold` | 1080 | 小于则隐藏标签+版本列 |
-| `ResizeBorderThickness` | 7 | `WindowChrome` |
-| `CardRadius` / `WindowRadius` | 16 / 16 | |
-| `InnerSpacing` | 26 | 页面左右 padding |
-| `DebounceSearchMs` / `DebounceSelectionMs` | 130 / 300 | |
-| `ScanTickMs` / `FlashMs` / `FirstScanDelayMs` | 100 / 2200 / 80 | |
-| `CancelPollMs` / `MutexBackoffMs` / `MutexRetryMax` | 200 / 400 / 2 | |
-| `MetadataBatchSize` | 5 | |
+| `MinWidth` / `MinHeight` | 960 / 600 | 125% 缩放的 1366×768 也要放得下四层布局 |
+| `TitleBarHeight` | 48 | 标题栏行高（XAML 第 0 行同值） |
+| `CommandBarHeight` | 56 | 命令条行高（XAML 第 1 行同值） |
+| `StatusBarHeight` | 34 | 状态条行高（XAML 第 3 行同值） |
+| `SelectionBarHeight` | 48 | 浮动选择条高度 |
+| `ListBottomPad` | 64 | 选择条浮层压住列表时要补的底部留白 |
+| `RowHeight` | 50 | 列表行（两行文字 + 上下各 8px） |
+| `GroupHeaderHeight` / `StickyBarHeight` | 40 / 40 | 分组头与吸顶头同高，便于复用同一控件 |
+| `StickyShadow` | 4 | 吸顶头下方投影带（吸顶控件总高 44） |
+| `LogDrawerHeight` / `LogCollapsed` | 240 / 36 | 抽屉高度 / 收起时只露标题行 |
+| `LogMin` / `LogMax` / `LogDefault` | 90 / 420 / 150 | 拖拽抓手上限 |
+| `VersionColumnWidth` | 104 | 版本列（`PackageRowControl` 的 `ColumnDefinition.Width` 写同值） |
+| `CheckBoxSize` / `CheckBoxPlaceholder` | 20 / 31 | 不可勾选行用 31px 占位，保证名称列不错位 |
+| `PillHeight` | 20 | 计数胶囊 |
+| `NarrowWidth` | 1080 | 小于则隐藏标签列与版本列 |
+| `PagePadding` / `ResizeEdge` | 16 / 7 | 页面左右内边距 / `WindowChrome` 缩放边缘 |
+| `CornerCard` / `CornerInner` | 16 / 12 | 供代码内构造的控件使用（XAML 走 `Corner.*` 资源） |
+| `StatCardWidth` / `StatCardHeight` | 104 / 70 | v5 主窗口已不用统计卡，常量与 `StatCard.cs` 保留 |
+| `BottomBarHeight` | 58 | v5 主窗口改由 `StatusBarHeight` 承担，键保留 |
+| `DebounceSearchMs` / `DebounceSaveMs` | 130 / 300 | |
+| `FlashMs` / `EnrichBatch` | 2200 / 5 | Toast 存活 / 元数据富化批量 |
+| `ScanTickMs` / `FirstScanDelayMs` | 100 / 80 | 扫描进度节流 / 首帧延迟 |
+| `PollMs` / `MutexBackoffMs` / `MutexRetryMax` | 200 / 400 / 2 | 单实例重试 |
 
 ### 8.4 分组常量与判定
 
@@ -1281,6 +1307,9 @@ graph TD
 | 24 | 吸顶头测量 | 不要每帧 `TransformToAncestor`（N 组 × 每次滚动）；在 `Rebuild` 后与 `SizeChanged` 时缓存「组 → Y」，`ScrollChanged` 只做比较 |
 | 25 | `Local\` Mutex | 用 `Local\WingetManagerWpf.SingleInstance`（`Global\` 在受限账户下可能无权限）；`Mutex` 必须 `GC.KeepAlive` 到进程结束，否则被回收后单实例失效 |
 | 26 | 字体回退 | `HarmonyOS Sans SC` 不存在时 `FontFamily` 会自动回退到默认字体，不保证是雅黑 → 启动时探测 `Fonts.SystemFontFamilies` 并覆写 `Font.UI` 资源 |
+| 27 | **绕过 ViewModel 直接改 `CheckedMap`**（撤销 / 反选 / 任何批量改写） | 只调 `RefreshCounts()` 会**重算计数但不置脏**：300ms 防抖定时器与关窗前的 `FlushSelection()` 都认为没变化，`selection.json` 不落盘 —— 用户改完退出再进，勾选又变回去了。必须调 `CommitSelectionChange()`（= `MarkSelectionDirty()` + `RefreshCounts()`） |
+| 28 | 兜底解码的 BOM | `EncodedText` 三档里凡是「跳过 BOM 后继续试」的分支，`GetString` 都必须带 `offset, length - offset`；否则 BOM 字节被当正文，GBK 档解出「锘」开头的垃圾并一路带到界面与日志 |
+| 29 | 同一个动作的多个入口 | 选择条按钮 / ⋯ 菜单 / 快捷键说同一句话，就必须调同一个方法（`ClearAllSelection`、`OpenLogFile`）；各写一遍的结果是「按钮清得掉、快捷键清不掉」这类只有用户才会发现的不一致。且 `MainWindow` 自测工程链接不了（要 WPF），接线类缺陷不会抛异常 → 用源码断言哨兵兜（`tests/SelfTest` T42） |
 
 ---
 
@@ -1323,7 +1352,7 @@ graph TD
 |---|---|---|
 | 19 | 图标 | `tools/make_icon.py`（纯标准库 zlib/struct）生成 `Assets/app.ico`：256 条目 PNG 载荷 + 64/48/32/16 DIB（BITMAPINFOHEADER + AND mask），脚本自带回读校验（文件头/条目数/offset 越界/PNG 签名） |
 | 20 | csproj | `<ApplicationIcon>Assets\app.ico</ApplicationIcon>` + `<Resource Include="Assets\app.ico" />`；三个对话框与主窗口 `Icon` 统一 `pack://application:,,,/Assets/app.ico` |
-| 21 | 静态自查 | `.workbuddy/checks/check_csproj.py` 新增：图标资产校验、XAML 事件处理器存在性、`{Binding}` 路径在 ViewModels 粗查、README/FEATURE-MAPPING 交付物非空检查 |
+| 21 | 静态自查 | `tools/qa_verify.py` 提供：图标资产校验、XAML 事件处理器存在性、`{Binding}` 路径在 ViewModels 粗查、README/FEATURE-MAPPING 交付物非空检查（原开发机脚本已入库） |
 | 22 | 编译 | 交付环境无 MSBuild/.NET SDK，**未实际编译**；编译风险清单见阶段三交付报告（README「编译」一节亦有提示） |
 
 ### 11.4 QA 复核后的修复（MAJOR 3 → 0）
@@ -1387,7 +1416,8 @@ graph TD
    构建后删掉这些冗余副本 + 用 `/p:ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch=None` 压掉该告警。
 3. `.bat` 必须**纯 ASCII**：cmd 按 OEM 代码页读取，UTF-8 中文注释会被误解析并吞掉后面的 `\`，
    把整份脚本的路径全部打乱（本目录三个 `.bat` 都已按此约束重写）。
-4. 自测工程用同一套工具链跑通：`tests\SelfTest\build-and-run.bat` → **445 项断言全通过**。
+4. 自测工程用同一套工具链跑通：`tests\SelfTest\build-and-run.bat` → **445 项断言全通过**
+   （当时基线；当前 455，多出的 T42 见 `QA-REPORT.md` §14）。
    期间发现 3 个**用例**写错（不是产品缺陷）：
    - `name:google chrome` 被误当成「两个词都限定 name」。原版 `qt_app.py:747` 的 `name:` 只作用于紧跟的那一个词，
      第二词是 `any`，所以 `Google Chrome 32` 本应命中；

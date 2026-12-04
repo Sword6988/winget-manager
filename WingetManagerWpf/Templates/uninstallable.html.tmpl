@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>无法自动重装清单 · {{TOTAL}} 项</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1a1d23;--ink2:#5b6270;--ink3:#8b93a1;--line:#e6e8ec;--brand:#2f6fed;--warn:#a4620a}
+@media (prefers-color-scheme:dark){:root{--bg:#15171b;--card:#1c1f25;--ink:#e8eaee;--ink2:#a7aeba;--ink3:#7b8394;--line:#2a2e36;--brand:#5b93ff;--warn:#e0a33a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:28px 20px 56px}
+h1{font-size:22px;margin:0 0 6px;letter-spacing:.01em}
+.meta{margin:0;color:var(--ink3);font-size:13px}
+.lead{margin:14px 0 0;color:var(--ink2);font-size:14px}
+.stats{display:flex;gap:10px;margin:18px 0 8px}
+.stat{flex:1;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:11px 14px}
+.stat b{display:block;font-size:22px;line-height:1.15}
+.stat span{font-size:12px;color:var(--ink3)}
+.stat.todo b{color:var(--brand)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:0 0 22px}
+.bar i{display:block;height:100%;width:0;background:var(--brand);transition:width .25s ease}
+nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 18px}
+nav button{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:8px;padding:6px 13px;font:inherit;font-size:13px;cursor:pointer}
+nav button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+#q{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;min-width:190px}
+section{margin:0 0 26px}
+h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:14px;color:var(--ink2);letter-spacing:.02em}
+h2 em{font-style:normal;background:var(--line);color:var(--ink2);border-radius:20px;padding:1px 9px;font-size:12px}
+.hint{margin:0 0 10px;color:var(--ink3);font-size:13px}
+ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+li{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li.done{opacity:.55}
+li.done .nm{text-decoration:line-through}
+li.hide{display:none}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:1px 0 0;flex:0 0 auto;position:relative;cursor:pointer;background:transparent;border:1.5px solid var(--ink3);border-radius:6px}
+input[type=checkbox]:checked{background:var(--brand);border-color:var(--brand)}
+input[type=checkbox]:checked::after{content:'';position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.body{flex:1;min-width:0}
+.nm{font-weight:600;cursor:pointer;word-break:break-word}
+.ver{margin-left:6px;color:var(--ink3);font-size:13px;font-weight:400}
+.tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:6px;font-size:11px;background:var(--line);color:var(--ink2);vertical-align:1px;white-space:nowrap}
+.tag.warn{background:rgba(180,110,10,.14);color:var(--warn)}
+.note{margin:3px 0 0;color:var(--ink3);font-size:13px;word-break:break-all}
+.go{flex:0 0 auto;font-size:12px;color:var(--brand);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:4px 10px;white-space:nowrap}
+.go:hover{border-color:var(--brand)}
+footer{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px;color:var(--ink3);font-size:12px}
+footer button{border:0;background:none;padding:0;font:inherit;font-size:12px;color:var(--ink3);text-decoration:underline;cursor:pointer}
+@media print{body{background:#fff}.wrap{max-width:none;padding:0}.stats,.bar,nav,.go,footer{display:none!important}
+h1{font-size:18px}ul,li{border-color:#c8c8c8}.tag{border:1px solid #999}li{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>无法自动重装清单</h1>
+<p class="meta">导出时间 {{STAMP}} · 共 {{TOTAL}} 项 · 本页离线可用</p>
+
+<p class="lead">这些软件在 winget 里没有可用的安装源，<b>恢复脚本不会处理它们</b>。重装系统后照本页手动装回来 —— 装好一项就在左边勾上，进度会自动保存。</p>
+
+<div class="stats">
+  <div class="stat todo"><b id="left">{{TOTAL}}</b><span>待装</span></div>
+  <div class="stat"><b id="done">0</b><span>已装好</span></div>
+  <div class="stat"><b id="pct">0%</b><span>完成度</span></div>
+</div>
+<div class="bar"><i id="bar"></i></div>
+
+<nav>
+  <button type="button" data-filter="all" class="on">全部</button>
+  <button type="button" data-filter="todo">未装</button>
+  <button type="button" data-filter="done">已装</button>
+  <input id="q" type="search" placeholder="搜软件名…" autocomplete="off">
+</nav>
+
+{{SECTIONS}}
+
+<footer>
+<span>勾选状态只存在本机浏览器里。</span>
+<button type="button" id="reset">清空全部勾选</button>
+</footer>
+</div>
+<script>
+(function(){
+var KEY='wpm.uninstallable.';
+var items=Array.prototype.slice.call(document.querySelectorAll('li.item'));
+var boxes=items.map(function(li){return li.querySelector('input[type=checkbox]');});
+function keyOf(b){return KEY+(b.getAttribute('data-key')||'');}
+function store(b){try{if(b.checked){localStorage.setItem(keyOf(b),'1');}else{localStorage.removeItem(keyOf(b));}}catch(e){}}
+function restore(){for(var i=0;i<boxes.length;i++){try{if(localStorage.getItem(keyOf(boxes[i]))==='1'){boxes[i].checked=true;}}catch(e){}}}
+var filter='all',query='';
+function apply(){for(var i=0;i<items.length;i++){var li=items[i],b=boxes[i];
+var okFilter=(filter==='all')||(filter==='done'?b.checked:!b.checked);
+var okQuery=!query||(li.getAttribute('data-name')||'').indexOf(query)>=0;
+li.className='item'+(b.checked?' done':'')+((okFilter&&okQuery)?'':' hide');}
+var secs=document.querySelectorAll('section');
+for(var s=0;s<secs.length;s++){var vis=secs[s].querySelectorAll('li.item:not(.hide)').length;secs[s].style.display=vis?'':'none';}}
+function refresh(){var done=0;for(var i=0;i<boxes.length;i++){if(boxes[i].checked){done++;}}
+var total=boxes.length,pct=total?Math.round(done*100/total):100;
+document.getElementById('done').textContent=done;
+document.getElementById('left').textContent=total-done;
+document.getElementById('pct').textContent=pct+'%';
+document.getElementById('bar').style.width=pct+'%';apply();}
+for(var i=0;i<boxes.length;i++){(function(b){b.addEventListener('change',function(){store(b);refresh();});})(boxes[i]);}
+for(var k=0;k<items.length;k++){(function(li,b){var nm=li.querySelector('.nm');
+if(nm){nm.addEventListener('click',function(){b.checked=!b.checked;store(b);refresh();});}})(items[k],boxes[k]);}
+var btns=document.querySelectorAll('nav button');
+for(var j=0;j<btns.length;j++){(function(btn){btn.addEventListener('click',function(){
+for(var m=0;m<btns.length;m++){btns[m].className='';}btn.className='on';
+filter=btn.getAttribute('data-filter');apply();});})(btns[j]);}
+var q=document.getElementById('q');
+if(q){q.addEventListener('input',function(){query=(q.value||'').trim().toLowerCase();apply();});}
+var reset=document.getElementById('reset');
+if(reset){reset.addEventListener('click',function(){if(!confirm('清空全部勾选？')){return;}
+for(var i=0;i<boxes.length;i++){boxes[i].checked=false;store(boxes[i]);}refresh();});}
+restore();refresh();})();
+</script>
+</body>
+</html>

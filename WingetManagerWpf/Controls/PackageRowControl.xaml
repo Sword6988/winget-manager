@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    列表行（48 高，v3 从 46 提到 48：整行可点后命中区更大）。
-    整行结构：复选占位 31 → 名称/包 ID 两行 → 标签 → 版本列 110。
+    列表行（50 高，v5：48→50，两行文字上下各留 8/9px）。
+    整行结构：复选占位 31 → 名称/包 ID 两行 → 标签 → 版本列 104。
     左侧 16、右侧 14 的内边距与分组头一致，否则勾选框和分组标题会差半个像素。
+
+    行内的三层视觉：
+      · 静止：无底色，只有一条 1px 的极淡分隔线（LineSoft）
+      · hover：一条内缩 5px、圆角 6 的浅灰条（RowHover）——读作「浮起的一条」
+      · 勾选：同一条换成主色浅底（RowSelected）+ 左侧 3px 主色竖条
+    三者互斥，且都只改一个 Border 的 Background，滚动 181 行也不会掉帧。
 -->
 <UserControl x:Class="WingetManagerWpf.Controls.PackageRowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -17,25 +23,17 @@
 
     <Grid x:Name="RootGrid" Background="Transparent">
 
-        <!-- 勾选态左侧 2px 竖条：扫读时不必逐行找复选框 -->
-        <Border x:Name="SelBar"
-                Width="2"
-                HorizontalAlignment="Left"
-                Background="{StaticResource Brush.Accent}"
-                Visibility="Collapsed" />
-
-        <!-- hover 底色：比整行窄 4px，圆角 9，看起来像一条「浮起的条目」 -->
         <Border x:Name="HoverBd"
-                Margin="4,1"
+                Margin="5,2"
                 CornerRadius="{StaticResource Corner.Row}"
                 Background="Transparent" />
 
         <!-- 键盘焦点描边：只在 Tab/方向键移入时出现，鼠标点击不强加焦点环 -->
         <Border x:Name="FocusBd"
-                Margin="4,1"
+                Margin="5,2"
                 CornerRadius="{StaticResource Corner.Row}"
                 BorderBrush="{StaticResource Brush.Accent}"
-                BorderThickness="1"
+                BorderThickness="1.5"
                 Visibility="Collapsed" />
 
         <Grid Margin="16,0,14,0">
@@ -45,7 +43,9 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="14" />
-                <ColumnDefinition Width="110" />
+                <!-- 104 = Metrics.VersionColumnWidth。ColumnDefinition.Width 是 GridLength，
+                     x:Static 给的是 double，直接绑会在加载时抛 XamlParseException，故写数值 -->
+                <ColumnDefinition Width="104" />
             </Grid.ColumnDefinitions>
 
             <controls:CheckBoxEx x:Name="Check"
@@ -53,6 +53,8 @@
                                  HorizontalAlignment="Left"
                                  VerticalAlignment="Center" />
 
+            <!-- 主名与包 ID 的对比靠字号 + 字重 + 字色三件事，而不是靠加粗一个：
+                 主名 13.5 常规深色，ID 11.5 等宽三级灰，视线自然先落在名字上 -->
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock x:Name="NameText"
                            FontFamily="{StaticResource FontFamily.Ui}"
@@ -61,7 +63,7 @@
                            TextTrimming="CharacterEllipsis"
                            TextWrapping="NoWrap" />
                 <TextBlock x:Name="IdText"
-                           Margin="0,1,0,0"
+                           Margin="0,2,0,0"
                            FontFamily="{StaticResource FontFamily.Mono}"
                            FontSize="{StaticResource FontSize.RowId}"
                            Foreground="{StaticResource Brush.Muted2}"
@@ -78,9 +80,9 @@
                        Grid.Column="4"
                        VerticalAlignment="Center"
                        TextAlignment="Right"
-                       FontFamily="{StaticResource FontFamily.Ui}"
+                       FontFamily="{StaticResource FontFamily.Mono}"
                        FontSize="{StaticResource FontSize.RowId}"
-                       Foreground="{StaticResource Brush.Muted}"
+                       Foreground="{StaticResource Brush.Muted2}"
                        TextTrimming="CharacterEllipsis"
                        TextWrapping="NoWrap" />
         </Grid>

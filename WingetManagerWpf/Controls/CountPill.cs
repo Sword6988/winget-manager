@@ -75,17 +75,20 @@ namespace WingetManagerWpf.Controls
             var rect = new Rect(0, 0, width, height);
 
             Brush ring = ThemeLookup.GetBrush(this, "Brush.PillRing", Brushes.WhiteSmoke);
-            Brush ringFull = ThemeLookup.GetBrush(this, "Brush.PillRingFull", Brushes.MediumPurple);
-            Brush soft = ThemeLookup.GetBrush(this, "Brush.AccentSoft", Brushes.Lavender);
+            Brush soft = ThemeLookup.GetBrush(this, "Brush.PillFill", Brushes.Lavender);
             Brush gradient = ThemeLookup.GetBrush(this, "Brush.AccentGradient", Brushes.MediumPurple);
             Brush muted = ThemeLookup.GetBrush(this, "Brush.Muted2", Brushes.Gray);
+            Brush strong = ThemeLookup.GetBrush(this, "Brush.AccentDeep", Brushes.DarkBlue);
 
             bool full = Total > 0 && Count >= Total;
+
+            // 描边常驻：胶囊是「白底 + 1px 环」的一枚小控件，
+            // 没有描边时它在 Band 底色上几乎看不见边界
+            drawingContext.DrawRoundedRectangle(Brushes.White, new Pen(ring, 1), rect, radius, radius);
 
             if (Total <= 0)
             {
                 // 不可勾选的分组：只显示一个中性计数，没有比例可画
-                drawingContext.DrawRoundedRectangle(ring, null, rect, radius, radius);
                 text.SetForegroundBrush(muted);
                 DrawCentered(drawingContext, text, width);
                 return;
@@ -95,22 +98,20 @@ namespace WingetManagerWpf.Controls
             {
                 drawingContext.DrawRoundedRectangle(gradient, null, rect, radius, radius);
                 text.SetForegroundBrush(Brushes.White);
+                DrawCentered(drawingContext, text, width);
+                return;
             }
-            else
+
+            double fraction = (double)Count / Total;
+            if (fraction > 0)
             {
-                drawingContext.DrawRoundedRectangle(ring, new Pen(ringFull, Count > 0 ? 1 : 0), rect, radius, radius);
-
-                double fraction = (double)Count / Total;
-                if (fraction > 0)
-                {
-                    drawingContext.PushClip(new RectangleGeometry(rect, radius, radius));
-                    drawingContext.DrawRectangle(soft, null, new Rect(0, 0, width * fraction, height));
-                    drawingContext.Pop();
-                }
-
-                text.SetForegroundBrush(muted);
+                // 比例填充：一眼看出「这组勾了多少」，比纯数字更快
+                drawingContext.PushClip(new RectangleGeometry(rect, radius, radius));
+                drawingContext.DrawRectangle(soft, null, new Rect(0, 0, width * fraction, height));
+                drawingContext.Pop();
             }
 
+            text.SetForegroundBrush(Count > 0 ? strong : muted);
             DrawCentered(drawingContext, text, width);
         }
 

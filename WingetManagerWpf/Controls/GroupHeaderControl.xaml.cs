@@ -61,7 +61,12 @@ namespace WingetManagerWpf.Controls
             TitleText.Text = GroupTitle;
             Pill.Count = selectedCount;
             Pill.Total = selectableCount;
-            Pill.Visibility = Visibility.Visible;
+
+            // 整组不可勾选时（「winget 不支持」）不显示计数胶囊：
+            // 胶囊的语义是「已选 / 可勾选」，两者都为 0 时它只剩一个孤零零的「0」，
+            // 既不表达行数、也不表达进度，读起来像坏掉了。
+            // 该组的规模由命令条上的分段器（winget 不支持 96）负责回答。
+            Pill.Visibility = selectableCount > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             SetExpandedVisual(expanded);
 

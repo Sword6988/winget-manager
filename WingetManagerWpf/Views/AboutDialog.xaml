@@ -48,15 +48,35 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                    <TextBlock Text="Winget 软件管家"
-                               FontSize="{StaticResource FontSize.DialogTitle}"
-                               FontWeight="Bold"
-                               Foreground="{StaticResource Brush.Text}" />
-                    <TextBlock x:Name="VersionText"
-                               Margin="0,2,0,0"
-                               FontSize="{StaticResource FontSize.Chip}"
-                               Foreground="{StaticResource Brush.Muted2}" />
+                <!-- 品牌标 + 标题：与主窗口标题栏同一个标记（26 圆角方、实心主色、白色下载字形），
+                     用户一眼能确认「这个框属于刚才那个程序」 -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="30"
+                            Height="30"
+                            CornerRadius="9"
+                            Background="{StaticResource Brush.AccentGradient}">
+                        <Viewbox Width="16" Height="16">
+                            <Canvas Width="12" Height="12">
+                                <Path Fill="#FFFFFFFF" Data="M5,1 H7 V6 H9.2 L6,9.2 L2.8,6 H5 Z" />
+                                <Path Stroke="#FFFFFFFF"
+                                      StrokeThickness="1.2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Data="M1.5,10.2 H10.5" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Winget 软件管家"
+                                   FontSize="{StaticResource FontSize.DialogTitle}"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource Brush.Text}" />
+                        <TextBlock x:Name="VersionText"
+                                   Margin="0,2,0,0"
+                                   FontSize="{StaticResource FontSize.Chip}"
+                                   Foreground="{StaticResource Brush.Muted2}" />
+                    </StackPanel>
                 </StackPanel>
 
                 <Button x:Name="CloseButton"
@@ -68,7 +88,7 @@
 
             <TextBlock x:Name="IntroText"
                        Grid.Row="1"
-                       Margin="0,12,0,0"
+                       Margin="0,16,0,0"
                        TextWrapping="Wrap"
                        LineHeight="21"
                        FontSize="{StaticResource FontSize.Body}"
@@ -76,7 +96,7 @@
 
             <!-- 三个关键路径：排查问题时用户第一个被问到的就是「文件在哪」 -->
             <Border Grid.Row="2"
-                    Margin="0,14,0,0"
+                    Margin="0,16,0,0"
                     Padding="14,12"
                     CornerRadius="{StaticResource Corner.Inner}"
                     Background="{StaticResource Brush.ChipBg}">

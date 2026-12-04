@@ -79,7 +79,9 @@ namespace WingetManagerWpf.Views
             _msStoreCount = ExportProfiles.SourceBreakdown(_selected).MsStore;
 
             Title = Strings.ExportTitle;
-            TitleText.Text = Strings.ExportTitle;
+            // 顶栏写应用名、正文大标题写动作（导出配置）：
+            // 两处都写「导出配置」会让同一个词在 20px 内出现两次，读起来像标题没设好
+            TitleText.Text = Strings.WindowTitle;
             FormTitle.Text = Strings.ExportTitle;
             FormDesc.Text = Strings.ExportDescription(_selected.Count);
 
@@ -108,7 +110,7 @@ namespace WingetManagerWpf.Views
             string start = initialPath;
             if (string.IsNullOrEmpty(start))
             {
-                start = AppPaths.DefaultExportPath(_settings != null ? _settings.ExportPath : string.Empty);
+                start = AppPaths.DefaultExportPath();
             }
 
             SetDestination(start);

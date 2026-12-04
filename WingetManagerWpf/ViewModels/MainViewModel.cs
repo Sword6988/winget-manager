@@ -1106,6 +1106,20 @@ namespace WingetManagerWpf.ViewModels
             RaiseCountsInvalidated();
         }
 
+        /// <summary>
+        /// 通过 <see cref="CheckedMap"/> **直接批量改写**勾选表之后必须调这个（撤销 / 反选走这条路）。
+        /// <para>
+        /// 为什么不能只调 <see cref="RefreshCounts"/>：那条路只重算内存计数，不置脏标记，
+        /// 于是 300ms 防抖定时器与关闭前的 <see cref="FlushSelection"/> 都认为「没有变化」，
+        /// selection.json 不落盘 —— 用户反选完/撤销完退出程序，下次启动看到的还是旧勾选。
+        /// </para>
+        /// </summary>
+        public void CommitSelectionChange()
+        {
+            MarkSelectionDirty();
+            RefreshCounts();
+        }
+
         /// <summary>只刷新底栏文案（flash 结束后回落用）。</summary>
         public void RefreshStatus()
         {

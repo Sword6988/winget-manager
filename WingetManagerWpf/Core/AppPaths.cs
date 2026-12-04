@@ -275,29 +275,43 @@ namespace WingetManagerWpf.Core
         }
 
         /// <summary>
-        /// 导出默认路径：上次用过的位置 → D:\apps.json（D 盘存在时）→ 我的文档 → 用户目录。
-        /// 早先版本硬编码 D 盘，在没有 D 盘的机器上会直接导出失败，所以必须逐级回退。
+        /// 导出文件夹名（exe 同目录下）。三产物（apps.json / 恢复 bat / HTML 清单）
+        /// 默认全部落在这个文件夹。用英文目录名：Windows 各代码页下零歧义，
+        /// 命令行 / 脚本引用路径时也不用操心编码。
         /// </summary>
-        public static string DefaultExportPath(string lastExportPath)
+        public const string ExportDirName = "Export";
+
+        /// <summary>
+        /// 默认导出目录：**exe 所在目录**下的 <see cref="ExportDirName"/> 文件夹。
+        /// 用 <see cref="BaseDirectory"/>（exe 的真实位置）而不是当前工作目录——
+        /// 从快捷方式、命令行、计划任务等不同工作目录启动时，导出位置都固定在 exe 旁边。
+        /// </summary>
+        public static string ExportDir
         {
-            if (!string.IsNullOrEmpty(lastExportPath))
+            get { return Path.Combine(BaseDirectory, ExportDirName); }
+        }
+
+        /// <summary>
+        /// 导出默认路径：exe 目录下的 <see cref="ExportDirName"/> 文件夹（**自动创建**，
+        /// 已存在则直接用；目录创建失败——exe 在 Program Files、只读介质等——才回退到
+        /// D:\apps.json → 我的文档 → 用户目录的老链路）。
+        /// <para>
+        /// 早先版本优先用「上次导出路径」，再硬编码 D 盘：前者会让用户换导出位置后
+        /// 每次都要重新浏览，后者在没有 D 盘的机器上直接失败。现在固定 exe 旁的导出
+        /// 文件夹，位置可预测、随 exe 走；单次想换地方仍可在导出对话框里点「更改」。
+        /// </para>
+        /// </summary>
+        public static string DefaultExportPath()
+        {
+            try
             {
-                string trimmed = lastExportPath.Trim();
-                if (trimmed.Length > 0)
-                {
-                    try
-                    {
-                        string dir = Path.GetDirectoryName(trimmed);
-                        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                        {
-                            return trimmed;
-                        }
-                    }
-                    catch (ArgumentException)
-                    {
-                        // 上次的路径本身非法（含非法字符等）：忽略它，继续回退
-                    }
-                }
+                string exportDir = ExportDir;
+                Directory.CreateDirectory(exportDir);
+                return Path.Combine(exportDir, "apps.json");
+            }
+            catch (Exception)
+            {
+                // exe 目录建不出导出文件夹（只读位置/受限账户）：走老的回退链
             }
 
             const string DDriveDefault = @"D:\apps.json";

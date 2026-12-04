@@ -100,7 +100,8 @@ namespace WingetManagerWpf.Core
             {
                 try
                 {
-                    return StrictGbk.GetString(raw);
+                    // 必须带上 offset：BOM 字节本身不是 GBK 内容，留着会被解成「锘」开头的垃圾
+                    return StrictGbk.GetString(raw, offset, raw.Length - offset);
                 }
                 catch (DecoderFallbackException)
                 {
@@ -116,7 +117,7 @@ namespace WingetManagerWpf.Core
             //    解出乱码就当作这一档失败，继续往下走。
             try
             {
-                text = ansi.GetString(raw);
+                text = ansi.GetString(raw, offset, raw.Length - offset);
                 if (!string.IsNullOrEmpty(text) && !ContainsReplacementChar(text))
                 {
                     return text;
@@ -132,7 +133,9 @@ namespace WingetManagerWpf.Core
             {
                 try
                 {
-                    return Gbk.GetString(raw);
+                    // 同样要跳过 BOM：这一档是「宽容」解码，不抛异常，
+                    // 留着 BOM 的话垃圾前缀会一路带到界面和日志里
+                    return Gbk.GetString(raw, offset, raw.Length - offset);
                 }
                 catch (Exception)
                 {
