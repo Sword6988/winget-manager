@@ -598,7 +598,7 @@ T43 是行为断言：给 `MainViewModel` 装一个只记 `Flash` 的假外壳�
 |---|---|
 | `build-release.bat` | 4/4 OK，`Release / AnyCPU`，**0 error / 0 warning** |
 | 产物 | `dist\WingetManager.exe` **327,168 字节**（单文件，无依赖） |
-| SHA256 | `575a8294ae2a584f612044981db00a0a16156316d93e84927cb1f60a657ddbe5` |
+| SHA256 | `575a8294ae2a584f612044981db00a0a16156316d93e84927cb1f60a657ddbe5`（**版本号仍为 2.18.2 时**的构建；升到 2.18.3 后哈希必然变化，见 §14.5） |
 | `tests/SelfTest` | **465 / 465 PASS**（445 + T42 15 项 + T43 5 项） |
 | `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41`（口径同 §12/§13） |
 | 实跑 | 启动 → `winget --version` 307ms → 列表 13,476~14,538ms，178 项（可重装 82 = 软件 54 + 运行库 28，不支持 96）→ 关窗 `exit=0`，`app.log` 无 ERROR 行 |
@@ -625,3 +625,33 @@ T43 是行为断言：给 `MainViewModel` 装一个只记 `Flash` 的假外壳�
 截图却是列表底部"的假象）。判定滚动位置要以 `uia-scroll.ps1` 读到的 `ScrollPercent` 为准，
 不要凭截图下结论。
 
+
+### 14.5 发版：2.18.2 → 2.18.3（`v2.18.3-wpf`）
+
+**为什么不是继续发 2.18.2**：`v2.18.2-wpf` 已于 2026-11-26 正式发布并标记 Latest，
+资产为 342,016 字节的 exe，**已被下载 7 次**。其后的改动（v5 界面、v6 日志、v6.1 三个修复、
+真机复验的两个修复）合计 53 个文件 / +2648 −1206。若覆盖同一个 tag，会让同一个版本号对应
+两个不同二进制，已下载用户手里的 SHA256 与新资产对不上——因此升第三位，`2.18.2` 原样保留。
+
+版本号同步三处（沿用「单一来源 + 三处一致」的既有约定）：
+`Core/AppVersion.cs::Version = "2.18.3"`、`AssemblyInfo.cs` 的
+`AssemblyVersion/AssemblyFileVersion = 2.18.3.0`、`app.manifest` 的 `assemblyIdentity`。
+
+| 项目 | 结果 |
+|---|---|
+| 本地构建 | 4/4 OK，**0 error / 0 warning**；`dist\WingetManager.exe` **327,168 字节**，`FileVersion 2.18.3.0` |
+| 本地 SHA256 | `8a2c9a6b5c81fd932efe5f64e63758fb5db1a61e06c6051bc67dcf1e0c4d763d` |
+| `tests/SelfTest` | **465 / 465 PASS** |
+| `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41` |
+| 冒烟 | 日志横幅「Winget 软件管家 **2.18.3** 启动」→ 178 项扫描完成 → 关窗 `exit=0`，无 ERROR |
+| CI | 分支 `wpf-rewrite` 与 tag 两条流水线均 **success**（各 33s / 55s） |
+| CI 产物 | 327,168 字节，SHA256 `b40c47c856aa72bd6ec48ec7ce6f436ba68227dc3179f55ee94f1437468a6da6` |
+| 发布自洽性 | 下载回来的 exe 跑 `sha256sum -c SHA256SUMS.txt` → **OK**；其 `FileVersion = 2.18.3.0` |
+
+> **本地与 CI 的哈希不同是正常的**，不是缺陷：两者字节数完全一致（327,168），说明产物结构相同；
+> 差异来自工具链（本地为 VS 2022 BuildTools 的 Roslyn，CI 为 `windows-latest` 上的另一个版本）
+> 与源码绝对路径。用户实际下载的是 CI 产物，**唯一权威口径是 release 里随附的 `SHA256SUMS.txt`**，
+> 文档中记录本地哈希只用于追溯「这台机器上构建出的是什么」。
+>
+> 发版操作顺序（可复用）：改版本号三处 → 同步活文档 → 写 `docs/releases/v<版本>.md`
+> （首行 `# 标题` 会被 CI 取作 release 标题）→ 构建 + 自测 → 提交 → `git tag -a` → 推分支与 tag。
