@@ -1,6 +1,6 @@
 # UI 设计说明 — v5「瑞士工作台」
 
-> 状态：当前实现（WPF 重制版 v2.18.2 之后的一次纯界面改造）
+> 状态：当前实现（自 v2.18.3 起生效的一次纯界面改造）
 > 生效范围：`Theme/Tokens.xaml`（全量）、`Theme/Styles.xaml`（全量）、`Views/MainWindow.xaml`、
 > `Controls/PackageRowControl`、`Controls/GroupHeaderControl`、`Controls/CountPill`、
 > `Controls/StickyGroupHeader`、`Controls/EmptyStatePanel`、`Controls/LogPanelControl`、

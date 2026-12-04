@@ -7,7 +7,7 @@
 >
 > 📍 **所在分支**：`wpf-rewrite`，本仓库唯一分支，也是默认分支。原 Python/PySide 版（`master`）与 WinUI 3 重写线（`winui3-rewrite`）已移除；如需追溯历史实现，可从 Git 提交记录查找。
 
-- 版本：2.18.2（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧的界面修订在此独立递增）
+- 版本：2.18.3（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧的界面修订在此独立递增）
 - 界面语言：中文
 - 零 NuGet 依赖：只用 .NET Framework 4.8 自带程序集
 - 不想自己编译？直接下 exe：[**WPF 版发布页**](https://github.com/Sword6988/winget-manager/releases?q=wpf)
@@ -206,7 +206,7 @@ WingetManagerWpf/
 │   ├── UI-DESIGN-v5.md         # v5「瑞士工作台」当前设计说明（色彩/对比度/布局/组件/交互）
 │   ├── UI-DESIGN.md            # v2「清朗 Azure」历史设计说明（令牌契约仍成立，色值已被 v5 覆盖）
 │   ├── ui-v3/                  # v3「清单工作台」方案 + 可交互原型（部分落地）
-│   └── releases/               # 各版本发布说明；v2.18.2-wpf.md 记录 v4 主题
+│   └── releases/               # 各版本发布说明；v2.18.3-wpf.md 记录 v5 工作台
 ├── tests/SelfTest/             # 32 个用例的离线自测工程（控制台，链接源码）
 ├── tools/
 │   └── make_icon.py            # 一次性图标生成脚本（纯标准库）
