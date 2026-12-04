@@ -104,6 +104,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T40 打包脚本只替换 exe，不删除 dist\\Data 便携数据（审计修复）", CaseBuildScriptKeepsData);
             RunCase("T41 窗口按钮字形已矢量化：不再依赖字体字符，最大化/还原走 DataTemplate 切换", CaseWindowGlyphsVectorized);
             RunCase("T42 选择条按钮已接线 + 直接改勾选表后必须提交落盘（本轮审计修复）", CaseSelectionBarWiring);
+            RunCase("T43 批量操作的底栏提示只数真正改了状态的行", CaseBatchFlashCountsChanges);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -1819,6 +1820,107 @@ namespace WingetManagerWpf.SelfTest
                  "Strings 定义 ButtonClearSelection");
             True(code.IndexOf("ClearSelectionButton.Content = Strings.ButtonClearSelection", StringComparison.Ordinal) >= 0,
                  "「清空」按钮文案取自 Strings");
+
+            // ⑤ 键盘入口与按钮/菜单共用同一实现。
+            // Ctrl+A / Ctrl+Shift+A / Ctrl+I 曾经直接调 _vm.SetAll / _vm.Invert：结果是不弹撤销、
+            // 不显示统一的 Toast、提示文案也不一样 —— 同一个动作两种行为，只有按快捷键的用户才会遇到。
+            True(code.IndexOf("ClearAllSelection();", StringComparison.Ordinal) >= 0,
+                 "Ctrl+Shift+A 走 ClearAllSelection");
+            True(code.IndexOf("SelectAllVisible();", StringComparison.Ordinal) >= 0,
+                 "Ctrl+A 走 SelectAllVisible");
+            True(code.IndexOf("InvertVisible();", StringComparison.Ordinal) >= 0,
+                 "Ctrl+I 走 InvertVisible");
+            True(code.IndexOf("_vm.SetAll(", StringComparison.Ordinal) < 0,
+                 "MainWindow.xaml.cs 不再绕开外壳直接调 _vm.SetAll");
+            True(code.IndexOf("_vm.Invert()", StringComparison.Ordinal) < 0,
+                 "MainWindow.xaml.cs 不再绕开外壳直接调 _vm.Invert");
+        }
+
+        /// <summary>
+        /// 真机点「清空」时发现的文案错位：底栏播「已取消选中当前 82 项」，浮动条同时说
+        /// 「已清空 54 项勾选」—— 两个数字当场打架。根因是批量操作按"视图里可勾选的行数"计数，
+        /// 而不是"真正改了状态的行数"。重复点同一个动作也不该播一句 0 项的废话。
+        /// </summary>
+        private static void CaseBatchFlashCountsChanges()
+        {
+            var shell = new FakeShell();
+            var vm = new MainViewModel(null, null, null, null, null, null, null, shell);
+            var packages = new List<Package>
+            {
+                new Package { PackageIdentifier = "A.One", Name = "One", Reinstallable = true },
+                new Package { PackageIdentifier = "B.Two", Name = "Two", Reinstallable = true },
+                new Package { PackageIdentifier = "C.Dep", Name = "Dep", Reinstallable = true, IsDependency = true },
+                new Package { PackageIdentifier = "ARP\\Nope", Name = "Nope", Reinstallable = false }
+            };
+
+            FieldInfo field = typeof(MainViewModel).GetField("_packages", BindingFlags.NonPublic | BindingFlags.Instance);
+            True(field != null, "反射取到 _packages 字段");
+            if (field == null)
+            {
+                return;
+            }
+
+            field.SetValue(vm, packages);
+
+            vm.SetAll(true);
+            Equal("已全选当前 3 项", shell.LastFlash,
+                  "首次全选按实际改动的 3 项播报（不可重装的 ARP 项不计）");
+
+            shell.Reset();
+            vm.SetAll(true);
+            True(shell.LastFlash == null, "重复全选无变化，保持静默（不播 0 项）");
+
+            vm.SetAll(false);
+            Equal("已取消选中当前 3 项", shell.LastFlash, "全不选按实际改动的 3 项播报");
+
+            shell.Reset();
+            vm.SetAll(false);
+            True(shell.LastFlash == null, "重复全不选同样静默");
+        }
+
+        /// <summary>只记录最后一次 Flash 的假外壳：批量操作的文案断言只需要这一条能力。</summary>
+        private sealed class FakeShell : IMainShell
+        {
+            /// <summary>最近一次 Flash 的原文；null = 这次操作没有播报。</summary>
+            public string LastFlash;
+
+            public void Reset()
+            {
+                LastFlash = null;
+            }
+
+            public void FocusSearch()
+            {
+            }
+
+            public void Flash(string message)
+            {
+                LastFlash = message;
+            }
+
+            public void CopyToClipboard(string text)
+            {
+            }
+
+            public void OpenExportDialog()
+            {
+            }
+
+            public void ShowWingetGuide(string detail)
+            {
+            }
+
+            public void ShowAbout()
+            {
+            }
+
+            public void ScrollToGroup(string group)
+            {
+            }
+
+            public void RequestBackgroundRelayout()
+            {
+            }
         }
 
         /// <summary>子串出现次数（静态哨兵用来数「有几处调用」）。</summary>

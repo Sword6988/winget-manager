@@ -938,11 +938,16 @@ namespace WingetManagerWpf.ViewModels
         /// <summary>
         /// 全选 / 全不选。<c>select=true</c> 全选，false 全不选。
         /// 范围：有任一筛选时只影响当前可见行；无筛选时等同全部可重装包。
+        /// <para>
+        /// 提示里的数字是**真正改变了状态的行数**，不是"当前视图里可勾选的行数"。
+        /// 两者在"已勾 54 项、视图里可勾 82 项"时差 28 —— 用户看到「已取消选中当前 82 项」
+        /// 会以为程序多算了；没变化时干脆不提示（静默的 no-op 不需要一句 0 项的播报）。
+        /// </para>
         /// </summary>
         public void SetAll(bool select)
         {
             IList<Package> targets = VisiblePackages();
-            int count = 0;
+            int changed = 0;
 
             for (int i = 0; i < targets.Count; i++)
             {
@@ -952,14 +957,19 @@ namespace WingetManagerWpf.ViewModels
                     continue;
                 }
 
+                if (IsChecked(package.Key) == select)
+                {
+                    continue;
+                }
+
                 _checked[package.Key] = select;
-                count++;
+                changed++;
             }
 
             AfterBatchChange();
-            if (_shell != null)
+            if (_shell != null && changed > 0)
             {
-                _shell.Flash(Strings.FlashSelectAll(select, count));
+                _shell.Flash(Strings.FlashSelectAll(select, changed));
             }
         }
 

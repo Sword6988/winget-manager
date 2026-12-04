@@ -1,6 +1,6 @@
 # QA-REPORT · WingetManagerWpf（复刻 Sword6988/winget-manager v2.18.0，C# + WPF + .NET Framework 4.8）
 
-> **文档状态**：本报告是分轮审计快照。§1–§9 的数字为当时快照，最终基线见 §10.4（432 项断言）、§11（445 项断言、exe 342,016 字节）与 **§14（当前基线：455 项断言、exe 327,168 字节）**。仓库于 2026-12-04 清理了分支（仅留 `wpf-rewrite`）、release 与 tag，本次清理不在本报告审计范围内。
+> **文档状态**：本报告是分轮审计快照。§1–§9 的数字为当时快照，最终基线见 §10.4（432 项断言）、§11（445 项断言、exe 342,016 字节）与 **§14（当前基线：465 项断言、exe 327,168 字节）**。仓库于 2026-12-04 清理了分支（仅留 `wpf-rewrite`）、release 与 tag，本次清理不在本报告审计范围内。
 
 - 测试人：Edward（QA Engineer）
 - 日期：2025-11-14
@@ -549,12 +549,16 @@ CountPill / LogPanel / EmptyStatePanel / SkeletonPanel）、`Views/ExportDialog`
 
 ---
 
-## 14. v6.1：交付前源码审计（3 个真 bug + 2 处观感 + 死代码清理）
+## 14. v6.1：交付前源码审计 + 真机点按复验（5 个真 bug + 2 处观感 + 死代码清理）
 
 **为什么在实跑全绿之后还要再查一遍**：截图与手动点击只能证明「看起来对」。这一类缺陷有三个共同点——
 **不抛异常、不进日志、只在特定顺序下才现形**：按钮没接线只是"点了没反应"；勾选改了不落盘要等到
 "改完退出再进来"才看得见；BOM 垃圾只在某些 winget 输出上出现。所以这一轮改的是**逐行读改动**，
-并把能静态判定的都变成断言（`T42`），而不是再跑一遍人眼。
+并把能静态判定的都变成断言（`T42` / `T43`），而不是再跑一遍人眼。
+
+**表里的第 7、8 条是"点出来"的**：用户要求真机把选择条那两个按钮点一遍，用 UIA 触发
+（`tools/uia-act.ps1`，后台 Invoke 不抢焦点）并按 PrintWindow 截图（`tools/shot-window-pid.ps1`）——
+前 6 条读代码就能定，这两条只有真的按下去、真的读一眼底栏文案才会发现。实录见 §14.4。
 
 ### 14.1 查到的问题与修法
 
@@ -566,20 +570,27 @@ CountPill / LogPanel / EmptyStatePanel / SkeletonPanel）、`Views/ExportDialog`
 | 4 | MINOR | 分段器里「全部 181」同色同重，扫读时分不清哪个是名字 | 标签与计数拼成一个字符串塞给 `Content` | 拆成两个 `TextBlock`：标签是主语，计数 `SemiBold` + `Opacity 0.62` 退成附注；刷新只改计数文本，不重建内容树 |
 | 5 | MINOR | 选择条 / Toast 出现得"硬"，且 `UpdateSelectionBar` 每次勾选都重设一次 `Visibility` | 无入场动效；`show == 上次` 时也照写一遍 `Visibility` | `AnimateSlideIn()`：Opacity + `TranslateTransform.Y`（合成层，不触发布局），140ms 淡入 / 170ms 上移 8~10px，`CubicEase`；**只在 hidden→shown 播一次**；`SystemParameters.ClientAreaAnimation == false`（远程桌面 / 关闭动画 / 减少动画）时直接落终态 |
 | 6 | — | 死代码：`ApplyResponsivePageMargin` 改写的 `Thickness.Page*` 资源已无人引用；`IMainShell.SetLogCollapsed` 无实现方；`_settings.LogHeight/LogExpanded` 关窗还回写 | v5/v6 换版后残留 | 全部删除（资源键按「令牌契约不得删键」保留），`AppSettings` 字段保留只为读回兼容 |
+| 7 | **MAJOR** | 快捷键与按钮/菜单**不是同一套行为**：`Ctrl+Shift+A` 不弹撤销、`Ctrl+I` 不弹 Toast，底栏文案也是另一份 | 键盘三个入口直接调 `_vm.SetAll(...)` / `_vm.Invert()`，绕开了外壳层那三个带撤销快照与 Toast 的方法 | `Ctrl+A`→`SelectAllVisible()`、`Ctrl+Shift+A`→`ClearAllSelection()`、`Ctrl+I`→`InvertVisible()`；一处动作三处入口只留一份实现 |
+| 8 | MINOR | 点「清空」瞬间底栏播「已取消选中当前 **82** 项」，浮动条同时说「已清空 **54** 项勾选」—— 两个数字当场打架 | `SetAll` 按「视图里可勾选的行数」计数，不是「真正改了状态的行数」（已勾 54 / 可勾 82 时差 28） | 只数 `IsChecked != select` 的行；`changed == 0` 时**静默**（重复点同一个动作不该播一句 0 项的废话） |
 
 **顺带统一的口径**：`ClearAllSelection()` 现在同时服务选择条「清空」、⋯ 菜单「全不选」、
 `Ctrl+Shift+A`——三处文案说的都是「全不选」，就不该有三份实现。作用域沿用 `SetAll`：
 有搜索/分组筛选时只清当前视图（UI 文案已写明「当前视图」）；`SelectedCount == 0` 时只提示、
 **不留撤销快照**（空的清空操作不该覆盖掉上一次真正可撤销的动作）。
 
-### 14.2 新增回归哨兵 T42（10 项断言）
+### 14.2 新增回归哨兵：T42（15 项）+ T43（5 项）
 
-`MainWindow` 要 WPF 才能实例化，自测工程链接不了它，所以接线类缺陷只能靠**源码断言**兜：
+`MainWindow` 要 WPF 才能实例化，自测工程链接不了它，所以接线类缺陷只能靠**源码断言**兜（T42）：
 
 - 选择条两个按钮都有 `Click` 订阅，且 `ClearAllSelection` / `InvertVisible` 确实存在；
 - `ClearAllSelection()` 在 V3 里出现 ≥2 处（菜单与按钮共用，不是各写一遍）；
 - `_vm.CommitSelectionChange()` 出现 ≥2 处（撤销 + 反选），且 V3 里**不再**出现 `_vm.RefreshCounts();`；
-- `Strings.ButtonClearSelection` 存在，且按钮文案取自它。
+- `Strings.ButtonClearSelection` 存在，且按钮文案取自它；
+- 键盘三个入口分别调 `SelectAllVisible` / `ClearAllSelection` / `InvertVisible`，
+  且 `MainWindow.xaml.cs` 里**不再**出现 `_vm.SetAll(` / `_vm.Invert()`（第 7 条的哨兵）。
+
+T43 是行为断言：给 `MainViewModel` 装一个只记 `Flash` 的假外壳（`FakeShell`），
+断言「首次全选播 3 项 → 重复全选静默 → 全不选播 3 项 → 重复全不选静默」（第 8 条的哨兵）。
 
 ### 14.3 本轮实测
 
@@ -587,11 +598,30 @@ CountPill / LogPanel / EmptyStatePanel / SkeletonPanel）、`Views/ExportDialog`
 |---|---|
 | `build-release.bat` | 4/4 OK，`Release / AnyCPU`，**0 error / 0 warning** |
 | 产物 | `dist\WingetManager.exe` **327,168 字节**（单文件，无依赖） |
-| SHA256 | `44644ce69264ad3c072d43ba61be8957259b5200d7f171d0cab011bfc93f931a` |
-| `tests/SelfTest` | **455 / 455 PASS**（445 + T42 的 10 项） |
+| SHA256 | `575a8294ae2a584f612044981db00a0a16156316d93e84927cb1f60a657ddbe5` |
+| `tests/SelfTest` | **465 / 465 PASS**（445 + T42 15 项 + T43 5 项） |
 | `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41`（口径同 §12/§13） |
-| 实跑 | 启动 → `winget --version` 307ms → 列表 13,476ms，178 项（可重装 82 = 软件 54 + 运行库 28，不支持 96）→ 关窗 `exit=0`，`app.log` 无 ERROR 行 |
+| 实跑 | 启动 → `winget --version` 307ms → 列表 13,476~14,538ms，178 项（可重装 82 = 软件 54 + 运行库 28，不支持 96）→ 关窗 `exit=0`，`app.log` 无 ERROR 行 |
 
 > 这一轮的 checker 没有新增 MINOR：改动的两个观感项（分段计数、入场动效）都落在既有的样式与
 > `MainWindow.V3.cs` 里，没有引入新令牌；删掉的是无人引用的方法，不是令牌键。
+
+### 14.4 真机点按实录（UIA 触发 + PrintWindow 截图）
+
+工具：`tools/uia-act.ps1`（按 AutomationId 找控件并 Invoke，后台执行不抢焦点）、
+`tools/uia-keys.ps1`（快捷键）、`tools/uia-scroll.ps1`（读/设滚动位置）、
+`tools/shot-window-pid.ps1`（按 pid 截图，不依赖窗口在前台）。
+
+| # | 动作 | 观测 | 截图 |
+|---|---|---|---|
+| 1 | 分组头点「全选本组」 | 组头 `54/54`、行全勾、浮动条入场并显示「54 项将被导出 / 反选 / 清空 / 导出配置」 | `docs/ui-v3/shots/v61-1-bar-54.png` |
+| 2 | 点浮动条「反选」 | 54 → **28**（82−54，运行库组翻成勾选）；Toast「已反选当前视图 撤销」；`selection.json` 当场写入 28 条 `true`（mtime 13:18:26）—— 第 2 条 bug 的修复证据 | （同下，第二次反选回到 54）`v61-2-invert-back-54.png` |
+| 3 | 再点「反选」 | 28 → **54**，组头 `54/54` 恢复；列表滚动位置保持 0%（无跳动） | 同上 |
+| 4 | 点浮动条「清空」 | 浮动条消失、Toast「已清空 54 项勾选 撤销」、`selection.json` 变 `{}`（13:19:43）；**底栏同步播「已取消选中当前 82 项」→ 与 Toast 的 54 打架**，即第 8 条 | `v61-3-clear-toast.png` |
+| 5 | `Ctrl+A` → `Ctrl+Shift+A` | 全选 82 → 清空；Toast「已清空 82 项勾选」与底栏「已取消选中当前 82 项」**数字一致**（第 8 条已修）；快捷方式现在也带撤销 | `v61-4-ctrl-shift-a.png` |
+| 6 | `Ctrl+I` → 点 Toast「撤销」 | 0 → 82（Toast「已反选当前视图」）→ 撤销回 0 再回 82；`selection.json` 每一步都跟着变（第 2、7 条同时验证） | `v61-5-undo.png` |
+
+**顺带记一笔截图口径的坑**：`PrintWindow` 在列表刚重建完的瞬间可能抓到上一帧（曾出现"点了反选、
+截图却是列表底部"的假象）。判定滚动位置要以 `uia-scroll.ps1` 读到的 `ScrollPercent` 为准，
+不要凭截图下结论。
 

@@ -1032,7 +1032,9 @@ namespace WingetManagerWpf.Views
 
             if (ctrl && shift && e.Key == Key.A)
             {
-                _vm.SetAll(false);
+                // 与选择条「清空」、⋯ 菜单「全不选」共用一份实现（ClearAllSelection）：
+                // 撤销快照、空勾选提示、作用域都必须一样，否则同名的三个入口会给出三种结果
+                ClearAllSelection();
                 e.Handled = true;
                 return;
             }
@@ -1042,7 +1044,8 @@ namespace WingetManagerWpf.Views
                 // 焦点在搜索框里时 Ctrl+A 是「全选文本」，不能抢
                 if (focusedTextBox == null)
                 {
-                    _vm.SetAll(true);
+                    // 同上：与 ⋯ 菜单「勾选当前视图全部」共用 SelectAllVisible
+                    SelectAllVisible();
                     e.Handled = true;
                 }
 
@@ -1051,7 +1054,8 @@ namespace WingetManagerWpf.Views
 
             if (ctrl && e.Key == Key.I)
             {
-                _vm.Invert();
+                // 同上：与选择条「反选」共用 InvertVisible
+                InvertVisible();
                 e.Handled = true;
                 return;
             }

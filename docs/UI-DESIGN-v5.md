@@ -296,4 +296,4 @@ v5 之前分组分段是把两段文案拼成一个字符串塞进 `Content`（`
 | 触发 | 只在 `hidden → shown` 那一下 | `UpdateSelectionBar` 每次勾选/搜索都会跑，无条件播动画会让浮层一直抖 |
 | 降级 | `SystemParameters.ClientAreaAnimation == false` → 直接落终态 | 远程桌面、系统关闭动画、辅助功能「减少动画」三种情况下不给前庭敏感用户抛动效 |
 
-> 当前实测口径见 `docs/QA-REPORT.md` §14（455 项断言、exe 327,168 字节）。
+> 当前实测口径见 `docs/QA-REPORT.md` §14（465 项断言、exe 327,168 字节）。
