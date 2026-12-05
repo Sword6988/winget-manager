@@ -672,6 +672,8 @@ T43 是行为断言：给 `MainViewModel` 装一个只记 `Flash` 的假外壳�
 
 包 ID 用 `OrdinalIgnoreCase` 比较：实际清单里大小写不一定与常量完全一致。ID 的单一来源是 `ExportProfiles.DeferredImportId`，模板通过 `{{DEFERRED_ID}}` 占位（出现 3 处），不在模板里写死，避免两处漂移。
 
+> **能力前提**：这套排除依赖 `winget pin`（winget 1.5+ 才有）。若目标机器的 winget 太老、没有 `pin` 子命令，探测与加钉都会静默失败（输出全部 `>nul` 吞掉），`upgrade --all` 仍会升级它——**脚本不会因此中断，但排除不生效**。`winget upgrade` 本身没有 `--exclude`，老版本上没有替代手段，这是能力限制而非 bug。
+
 ### 15.2 实测
 
 | 项目 | 结果 |
