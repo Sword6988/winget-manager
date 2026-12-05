@@ -27,6 +27,22 @@ namespace WingetManagerWpf.Services
         /// <summary>winget import 的 profile schema 2.0 地址（官方常量，别改）。</summary>
         public const string SchemaUrl = "https://aka.ms/winget-packages.schema.2.0.json";
 
+        /// <summary>
+        /// 必须**最后导入**的包：Clash Verge（<c>ClashVergeRev.ClashVergeRev</c>）。
+        /// <para>
+        /// 两个约束都围绕同一个事实——它装好/升级后会接管系统代理：
+        /// </para>
+        /// <list type="bullet">
+        /// <item><b>导入顺序</b>：<c>winget import</c> 严格按 JSON 数组顺序逐个安装，把它放前面
+        /// 会让后续所有包的下载都走它的代理栈，代理没起来就全盘失败；</item>
+        /// <item><b>升级排除</b>：恢复脚本第一步 <c>winget upgrade --all</c> 里必须跳过它，
+        /// 否则升级过程中代理瞬断，后面的 <c>winget import</c> 一样挂（实现见
+        /// <c>Templates/restore-bat.tmpl</c>：<c>winget upgrade</c> 没有 <c>--exclude</c>，
+        /// 只能用阻断性包钉做临时排除）。</item>
+        /// </list>
+        /// </summary>
+        public const string DeferredImportId = "ClashVergeRev.ClashVergeRev";
+
         /// <summary>日志级别标记（与 UI 的 LogTag 字符串对齐）。</summary>
         public const string LogInfo = "info";
         public const string LogDone = "done";
@@ -103,7 +119,7 @@ namespace WingetManagerWpf.Services
                 JsonValue entry = JsonValue.NewObject();
 
                 JsonValue packages = JsonValue.NewArray();
-                List<Package> items = bySource[sourceName];
+                List<Package> items = OrderForImport(bySource[sourceName]);
                 for (int p = 0; p < items.Count; p++)
                 {
                     JsonValue item = JsonValue.NewObject();
@@ -121,6 +137,43 @@ namespace WingetManagerWpf.Services
 
             // 与 WriteJsonAtomic 一致：序列化后补一个尾随换行
             return JsonWriter.Serialize(root) + "\n";
+        }
+
+        /// <summary>
+        /// 调整**单个 source 内**的导入顺序：<see cref="DeferredImportId"/> 挪到该组末尾。
+        /// <para>
+        /// 为什么只在组内挪：<c>winget import</c> 先按 <c>Sources</c> 的先后、再按每组
+        /// <c>Packages</c> 的先后安装。跨组搬会让包落到 SourceDetails 不匹配的组里，
+        /// 那是真的会装错源的。而 <c>"msstore" &lt; "winget"</c>（字典序），winget 组本来就在最后，
+        /// 所以「组内末尾」等价于「整份清单最后导入」。
+        /// </para>
+        /// <para>
+        /// 稳定分区：非目标包保持调用方给的相对顺序，不做二次排序（顺序本身没有语义，
+        /// 但打乱会让产物 diff 变得难读）。
+        /// </para>
+        /// </summary>
+        private static List<Package> OrderForImport(List<Package> items)
+        {
+            var ordered = new List<Package>(items.Count);
+            var deferred = new List<Package>();
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                Package package = items[i];
+                if (package != null
+                    && string.Equals(package.PackageIdentifier ?? string.Empty, DeferredImportId,
+                                     StringComparison.OrdinalIgnoreCase))
+                {
+                    deferred.Add(package);
+                }
+                else
+                {
+                    ordered.Add(package);
+                }
+            }
+
+            ordered.AddRange(deferred);
+            return ordered;
         }
 
         /// <summary>按来源统计可重装包（winget / msstore），用于导出后的提示。</summary>
@@ -563,8 +616,10 @@ namespace WingetManagerWpf.Services
         /// <summary>按成品清单名渲染批处理文本（name 已做 basename 与 % 转义）。</summary>
         /// <summary>
         /// 脚本骨架在嵌入模板 <c>Templates/restore-bat.tmpl</c>（改文案/命令直接编辑模板）。
-        /// 三个占位符：<c>{{JSON_NAME}}</c>（已转义过 % 的清单名，出现两处）、
-        /// <c>{{COUNT}}</c>、<c>{{MS_TIP}}</c>（msstore&gt;0 时整行提示，否则 echo. 占位）。
+        /// 四个占位符：<c>{{JSON_NAME}}</c>（已转义过 % 的清单名，出现两处）、
+        /// <c>{{COUNT}}</c>、<c>{{MS_TIP}}</c>（msstore&gt;0 时整行提示，否则 echo. 占位）、
+        /// <c>{{DEFERRED_ID}}</c>（必须最后导入 / 升级时排除的包 ID，出现多处，
+        /// 值来自 <see cref="DeferredImportId"/>，模板里不要写死以免两处漂移）。
         /// 填充走 Core/Templates.Fill 的**单遍**替换，用户可控的清单名不会被二次扫描。
         /// </summary>
         private static string RenderRestoreBat(string name, int count, int msStoreCount)
@@ -578,7 +633,8 @@ namespace WingetManagerWpf.Services
             {
                 { "JSON_NAME", name },
                 { "COUNT", count.ToString(Inv) },
-                { "MS_TIP", msTip }
+                { "MS_TIP", msTip },
+                { "DEFERRED_ID", DeferredImportId }
             });
         }
 

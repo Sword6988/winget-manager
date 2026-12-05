@@ -106,6 +106,10 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T42 选择条按钮已接线 + 直接改勾选表后必须提交落盘（本轮审计修复）", CaseSelectionBarWiring);
             RunCase("T43 批量操作的底栏提示只数真正改了状态的行", CaseBatchFlashCountsChanges);
 
+            // ── Clash Verge 的两条导出规则（代理软件不能早升级、不能早导入）──
+            RunCase("T44 清单把 ClashVergeRev 排在本组末尾（等于整份清单最后导入）", CaseDeferredImportOrder);
+            RunCase("T45 恢复脚本用阻断性包钉在 upgrade --all 时排除它，且不碰已有包钉", CaseRestoreBatDeferredRules);
+
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
             if (_failed > 0)
@@ -674,6 +678,125 @@ namespace WingetManagerWpf.SelfTest
 
             string empty = Encoding.GetEncoding(936).GetString(ExportProfiles.BuildRestoreBat("", 1, 0));
             True(empty.Contains("apps.json"), "空文件名回落 apps.json");
+        }
+
+        /// <summary>
+        /// Clash Verge 必须**最后导入**：<c>winget import</c> 按 JSON 数组顺序逐个安装，
+        /// 所以在它所属的 source 组内被挪到末尾。同时锁住「不跨组搬」——搬错组会装错源。
+        /// </summary>
+        private static void CaseDeferredImportOrder()
+        {
+            var clash = new Package { PackageIdentifier = "ClashVergeRev.ClashVergeRev", Source = "winget", Reinstallable = true };
+            var chrome = new Package { PackageIdentifier = "Google.Chrome", Source = "winget", Reinstallable = true };
+            var code = new Package { PackageIdentifier = "Microsoft.VisualStudioCode", Source = "winget", Reinstallable = true };
+            var store = new Package { PackageIdentifier = "9NBLGGH4NNS1", Source = "msstore", Reinstallable = true };
+
+            // Clash 放在输入最前面：导出的 winget 组里它必须跑到最后
+            string manifest = ExportProfiles.BuildManifest(
+                new List<Package> { clash, chrome, code, store }, "v1.30.100-preview");
+            JsonValue root = JsonReader.Parse(manifest);
+
+            var wingetIds = new List<string>();
+            JsonValue lastSource = null;
+            foreach (JsonValue entry in root.Get("Sources").Items)
+            {
+                lastSource = entry;
+                if (!string.Equals(entry.Get("SourceDetails").Get("Name").AsString(), "winget",
+                                   StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (JsonValue item in entry.Get("Packages").Items)
+                {
+                    wingetIds.Add(item.Get("PackageIdentifier").AsString());
+                }
+            }
+
+            Equal(3, wingetIds.Count, "winget 组仍是 3 个包（没丢没多）");
+            Equal("ClashVergeRev.ClashVergeRev", wingetIds[2], "Clash 排在 winget 组末尾");
+            Equal("Google.Chrome", wingetIds[0], "其余包保持输入顺序（稳定分区）");
+            Equal("Microsoft.VisualStudioCode", wingetIds[1], "其余包保持输入顺序（稳定分区）");
+
+            // msstore 字典序在前、winget 在后，所以「组内末尾」等价于「整份清单最后」
+            string lastId = string.Empty;
+            foreach (JsonValue item in lastSource.Get("Packages").Items)
+            {
+                lastId = item.Get("PackageIdentifier").AsString();
+            }
+
+            Equal("ClashVergeRev.ClashVergeRev", lastId, "整份清单最后导入的也是它");
+
+            foreach (JsonValue entry in root.Get("Sources").Items)
+            {
+                if (!string.Equals(entry.Get("SourceDetails").Get("Name").AsString(), "msstore",
+                                   StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (JsonValue item in entry.Get("Packages").Items)
+                {
+                    True(item.Get("PackageIdentifier").AsString() != "ClashVergeRev.ClashVergeRev",
+                         "Clash 没有被搬到 msstore 组（否则会装错源）");
+                }
+            }
+
+            // 包 ID 大小写不敏感：实际清单里大小写不一定跟常量完全一致
+            var lower = new Package { PackageIdentifier = "clashvergerev.clashvergerev", Source = "winget", Reinstallable = true };
+            var lowerIds = new List<string>();
+            foreach (JsonValue entry in JsonReader.Parse(
+                         ExportProfiles.BuildManifest(new List<Package> { lower, chrome }, "1.30.0")).Get("Sources").Items)
+            {
+                foreach (JsonValue item in entry.Get("Packages").Items)
+                {
+                    lowerIds.Add(item.Get("PackageIdentifier").AsString());
+                }
+            }
+
+            Equal(2, lowerIds.Count, "小写场景 2 个包");
+            Equal("clashvergerev.clashvergerev", lowerIds[1], "小写 ID 同样被挪到末尾");
+        }
+
+        /// <summary>
+        /// 恢复脚本的升级阶段必须排除 Clash Verge：<c>winget upgrade</c> **没有** <c>--exclude</c>
+        /// （v1.30 实测仍没有），只能用阻断性包钉——blocking pin 的包不进入 <c>--all</c> 的候选。
+        /// 并且「已有该包包钉时不动」：用户自己钉的，脚本无权替他撤销。
+        /// </summary>
+        private static void CaseRestoreBatDeferredRules()
+        {
+            string text = Encoding.GetEncoding(936).GetString(ExportProfiles.BuildRestoreBat("apps.json", 3, 0));
+
+            True(!text.Contains("{{"), "模板占位符已全部替换（无残留 {{）");
+            True(text.Contains("--id ClashVergeRev.ClashVergeRev --exact --blocking"), "升级前打阻断性包钉");
+            True(text.Contains("winget pin remove --id ClashVergeRev.ClashVergeRev --exact"), "升级后撤销包钉");
+            True(text.Contains("findstr /i /c:\"ClashVergeRev.ClashVergeRev\""), "先探测是否已有包钉");
+            // 只看真正执行的命令行：rem/echo 里的说明文字会提到 --exclude，不能算数
+            bool upgradeLineHasExclude = false;
+            foreach (string line in text.Split(new[] { "\r\n" }, StringSplitOptions.None))
+            {
+                string command = line.TrimStart();
+                if (command.StartsWith("winget upgrade", StringComparison.OrdinalIgnoreCase)
+                    && command.IndexOf("--exclude", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    upgradeLineHasExclude = true;
+                }
+            }
+
+            True(!upgradeLineHasExclude, "upgrade 命令行不带 --exclude（winget 没有这个参数）");
+
+            int add = text.IndexOf("winget pin add", StringComparison.Ordinal);
+            int upgrade = text.IndexOf("winget upgrade --all", StringComparison.Ordinal);
+            int remove = text.IndexOf("winget pin remove", StringComparison.Ordinal);
+            True(add >= 0, "存在 pin add");
+            True(upgrade > add, "pin add 在 upgrade --all 之前");
+            True(remove > upgrade, "pin remove 在 upgrade --all 之后");
+
+            True(text.IndexOf("set \"WP_TEMP_PIN=\"", StringComparison.Ordinal) >= 0,
+                 "临时标记先清零（防上一次运行残留）");
+            True(CountOccurrences(text, "WP_TEMP_PIN") >= 4, "标记的置位/判断/清理齐全（≥4 处）");
+            True(text.Contains("排在最后导入"), "import 前告知它最后导入");
+            True(!HasLoneLf(text), "全篇没有孤立 \\n");
         }
 
         /// <summary>

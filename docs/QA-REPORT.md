@@ -655,3 +655,36 @@ T43 是行为断言：给 `MainViewModel` 装一个只记 `Flash` 的假外壳�
 >
 > 发版操作顺序（可复用）：改版本号三处 → 同步活文档 → 写 `docs/releases/v<版本>.md`
 > （首行 `# 标题` 会被 CI 取作 release 标题）→ 构建 + 自测 → 提交 → `git tag -a` → 推分支与 tag。
+
+## 15. 恢复脚本的两条排除规则（Clash Verge）
+
+需求方提的两条：① 恢复脚本第一步 `winget upgrade --all` 时，若装了 `ClashVergeRev.ClashVergeRev` 不要更新它；② 最后一步 `winget import` 时它必须**最后一个**导入。
+
+背后是同一个事实：这是代理软件，升级或早装都会让系统代理瞬断，而紧随其后的包下载全走 winget，一旦断网就是整批失败。
+
+### 15.1 实现
+
+| 规则 | 落点 | 做法 |
+|---|---|---|
+| 升级时排除 | `Templates/restore-bat.tmpl` | **`winget upgrade` 没有 `--exclude`**（v1.30.140 的帮助逐条核对过，确实没有），唯一原生手段是阻断性包钉：`pin list` 探测 → 没有才 `pin add --blocking` → `upgrade --all`（blocking pin 不进候选）→ `pin remove` 复原 |
+| 已有包钉不动 | 同上 | 探测命中就完全跳过。用户自己钉的包，脚本无权替他撤销 |
+| 最后导入 | `ExportProfiles.OrderForImport` | 在**本 source 组内**做稳定分区，把它挪到末尾；**不跨组搬**——`Sources` 按字典序 `msstore` 在前、`winget` 在后，winget 组本来就最后，所以「组内末尾」等价于「整份清单最后」；跨组会落进 `SourceDetails` 不匹配的组里装错源 |
+
+包 ID 用 `OrdinalIgnoreCase` 比较：实际清单里大小写不一定与常量完全一致。ID 的单一来源是 `ExportProfiles.DeferredImportId`，模板通过 `{{DEFERRED_ID}}` 占位（出现 3 处），不在模板里写死，避免两处漂移。
+
+### 15.2 实测
+
+| 项目 | 结果 |
+|---|---|
+| `tests/SelfTest` | **485 / 485 PASS**（465 + T44 九项 + T45 十一项） |
+| 构建 | 0 error / 0 warning，`dist\WingetManager.exe` **328,704 字节** |
+| 真机导出 | 84 个包 → `msstore` 3 个在前、`winget` 81 个在后；Clash 在 winget 组**索引 80（末位）**，即整份清单最后一项 |
+| pin 分支 dry-run（无 pin） | `WP_TEMP_PIN=1` → `pin add` 生效 → 结束后 `pin remove`，`pin list` 无残留 |
+| pin 分支 dry-run（已有 pin） | `WP_TEMP_PIN` 为空 → 完全跳过 → **运行后 pin 仍在**（保护分支正确） |
+| 现场还原 | 两次测试结束后 `pin list` 恢复成测试前状态（只剩原有的 Adobe 两条） |
+
+> dry-run 的做法：把模板的 pin 段单独抽成临时 bat，`winget upgrade --all` 换成 `echo`，只验证探测/加钉/撤钉分支。**不真跑 `upgrade --all`**——那会升级本机所有软件，代价不可接受。
+
+### 15.3 一个测试期的坑
+
+判定「pin 是否还在」时用 `iconv -f GBK` 转了一道，把 winget 实际输出的 UTF-8 当 GBK 解，ASCII 的包 ID 也被转坏，于是得出「pin 被脚本删了」的错误结论。**这条命令的输出是 UTF-8**，不要无脑 iconv；结论要以原始输出为准。真实情况是 pin 一直都在。

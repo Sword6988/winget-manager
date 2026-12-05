@@ -37,7 +37,7 @@
 | 22 | `profiles.build_winget_manifest` | `ExportProfiles::BuildManifest` | 一致 | 键序 `$schema`→`CreationDate`→`Sources`→`WinGetVersion`；Sources 字典序（msstore 在前）；不写 Version |
 | 23 | `profiles.source_breakdown` | `ExportProfiles::SourceBreakdown` | 一致 | winget / msstore 计数 |
 | 24 | `profiles.build_restore_bat`（GBK） | `ExportProfiles::BuildRestoreBat` | 一致 | GBK + `EncoderFallback.ExceptionFallback`；`%`→`%%`；basename 防目录穿越 |
-| 25 | `profiles._render_restore_bat` | `ExportProfiles::RenderRestoreBat` | 近似 | 脚本骨架在嵌入模板 `Templates/restore-bat.tmpl`（`Core/Templates.Fill` 单遍占位符填充）；`chcp 936`、`where winget`、`net session` 逐行对照；**有意差异**：`winget import` 前新增环境准备三步（`winget upgrade --all` → `winget install Microsoft.WindowsAppRuntime.1.8` → PowerShell `Add-AppxPackage getwingetpreview`），原版无此步骤 |
+| 25 | `profiles._render_restore_bat` | `ExportProfiles::RenderRestoreBat` | 近似 | 脚本骨架在嵌入模板 `Templates/restore-bat.tmpl`（`Core/Templates.Fill` 单遍占位符填充）；`chcp 936`、`where winget`、`net session` 逐行对照；**有意差异**：`winget import` 前新增环境准备三步（`winget upgrade --all` → `winget install Microsoft.WindowsAppRuntime.1.8` → PowerShell `Add-AppxPackage getwingetpreview`），原版无此步骤；升级阶段用临时阻断性包钉排除 `ClashVergeRev.ClashVergeRev`（代理软件，升级会断网），`apps.json` 中它排在本组末尾最后导入 |
 | 26 | `profiles.build_unreinstallable_list` | `ExportProfiles::BuildUninstallableList` | 一致 | 全部非可重装包；`(名称小写, id 小写)` 排序；空集合句柄行一致 |
 | 27 | `qt_app.py::ScanWorker(QThread)` | `Services/ScanService.cs` + `MainViewModel` Task | 等价 | QThread.request_cancel → CancellationToken |
 | 28 | `qt_app.py::MetadataWorker(QThread)` | `MainViewModel` 富化链 + `MetadataProbe` | 等价 | `_wait_for_scan` → scanGate（`ManualResetEventSlim`） |

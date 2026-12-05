@@ -30,11 +30,28 @@ echo.
 echo   脚本会先做环境准备，再执行 winget import，请保持网络畅通。
 echo   环境准备：升级已装软件 / 安装 Windows App Runtime / 更新 winget 预览版。
 echo   源里已下架的包会被自动跳过，不影响其余安装。
+echo   升级阶段会跳过 {{DEFERRED_ID}}：它一升级就可能中断代理，后面的导入会全部失败。
 echo.
 pause
 
 echo   === 环境准备 [1/3] 升级本机所有已安装软件 ===
+rem ---------------------------------------------------------------------------
+rem 排除单个包：winget upgrade 没有 --exclude（v1.30 仍没有），
+rem 唯一原生手段是「阻断性包钉」—— blocking pin 的包不会进入 --all 的升级候选。
+rem 先探测该包是否已有包钉：有就不动（可能是你自己钉的，脚本无权替你撤销）。
+rem 脚本只在本次运行期间借用这个 pin，跑完立即移除，不留长期状态。
+rem ---------------------------------------------------------------------------
+set "WP_TEMP_PIN="
+winget pin list --accept-source-agreements 2>nul | findstr /i /c:"{{DEFERRED_ID}}" >nul
+if errorlevel 1 (
+  set "WP_TEMP_PIN=1"
+  winget pin add --id {{DEFERRED_ID}} --exact --blocking --accept-source-agreements >nul 2>&1
+)
 winget upgrade --all
+if defined WP_TEMP_PIN (
+  winget pin remove --id {{DEFERRED_ID}} --exact >nul 2>&1
+  set "WP_TEMP_PIN="
+)
 echo.
 echo   === 环境准备 [2/3] 安装 Windows App Runtime 1.8 ===
 winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget
@@ -42,7 +59,7 @@ echo.
 echo   === 环境准备 [3/3] 更新 winget 预览版（PowerShell: Add-AppxPackage） ===
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-AppxPackage -Path 'https://aka.ms/getwingetpreview' -ForceApplicationShutdown"
 echo.
-echo   环境准备完成，开始导入清单。
+echo   环境准备完成，开始导入清单（{{DEFERRED_ID}} 排在最后导入）。
 
 winget import -i "%~dp0{{JSON_NAME}}" --accept-package-agreements --accept-source-agreements --ignore-unavailable
 
