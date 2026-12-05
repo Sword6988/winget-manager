@@ -690,3 +690,32 @@ T43 是行为断言：给 `MainViewModel` 装一个只记 `Flash` 的假外壳�
 ### 15.3 一个测试期的坑
 
 判定「pin 是否还在」时用 `iconv -f GBK` 转了一道，把 winget 实际输出的 UTF-8 当 GBK 解，ASCII 的包 ID 也被转坏，于是得出「pin 被脚本删了」的错误结论。**这条命令的输出是 UTF-8**，不要无脑 iconv；结论要以原始输出为准。真实情况是 pin 一直都在。
+
+## 16. 发版：2.18.3 → 2.18.4（`v2.18.4-wpf`）
+
+§15 的两条导出规则属于**行为变更**，需要独立版本号。2.18.3 已发布且若干用户已下载，
+不能让同一版本号对应两种不同的恢复脚本，因此升第三位。
+
+版本号同步三处：`Core/AppVersion.cs::Version = "2.18.4"`、
+`AssemblyInfo.cs` 的 `AssemblyVersion/AssemblyFileVersion = 2.18.4.0`、
+`app.manifest` 的 `assemblyIdentity`。文档只改「描述当前版本」的活表述
+（README 版本行与 releases 索引、ARCHITECTURE 五处、FEATURE-MAPPING、PRD 头注）；
+`UI-DESIGN-v5` 的「自 v2.18.3 起生效」与 §14.5 属历史事实，保持不动。
+
+| 项目 | 结果 |
+|---|---|
+| 本地构建 | 4/4 OK，**0 error / 0 warning**；`dist\\WingetManager.exe` **328,704 字节**，`FileVersion 2.18.4.0` |
+| 本地 SHA256 | `24e0061754661a57e9f4fba76cff9cb6b4a0ccfb2cdd349e19af28708b1806c1` |
+| `tests/SelfTest` | **485 / 485 PASS** |
+| `tools/qa_verify.py` | `BLOCKER=0  MAJOR=0  MINOR=41` |
+| 冒烟 | 横幅「Winget 软件管家 **2.18.4** 启动」→ 179 项扫描完成（可重装 84 = 软件 54 + 运行库 30）→ 关窗 `exit=0`，无 ERROR |
+| CI | 分支与 tag 两条流水线均 **success**（tag 流水线含 build + release 两个 job） |
+| CI 产物 | 328,704 字节，SHA256 `d45260ef39a8871a2f5f48467ad4e77a5c6905b7dfb5012f67b5a386a501e822` |
+| 发布自洽性 | 下载回来的 exe 跑 `sha256sum -c SHA256SUMS.txt` → **OK**；其 `FileVersion = 2.18.4.0` |
+
+> **本地与 CI 的哈希再次不同、字节数完全相同**（328,704），与 §14.5 的结论一致：
+> 差异来自工具链与源码绝对路径，不是缺陷。用户口径以 release 里随附的
+> `SHA256SUMS.txt` 为准。
+
+发版流程与 §14.5 记录的一致，本轮无偏差：改版本号三处 → 同步活文档 →
+写 `docs/releases/v<版本>.md` → 构建 + 自测 + 冒烟 → 提交 → `git tag -a` → 推分支与 tag。
