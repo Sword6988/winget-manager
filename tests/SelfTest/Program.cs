@@ -246,6 +246,30 @@ namespace WingetManagerWpf.SelfTest
             }
         }
 
+        /// <summary>
+        /// 日志 sink 收到的条目形如 <c>level:text</c>。按「存在一条该等级的记录」判定，
+        /// 不断言下标 —— 导出流程会顺手记 info（比如清理过期 .tmp），按位置断言会被它挤掉。
+        /// </summary>
+        private static bool ContainsLogLevel(IList<string> logs, string level)
+        {
+            if (logs == null || level == null)
+            {
+                return false;
+            }
+
+            string prefix = level + ":";
+            for (int i = 0; i < logs.Count; i++)
+            {
+                string entry = logs[i];
+                if (entry != null && entry.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static void Equal(object expected, object actual, string what)
         {
             string e = expected == null ? "null" : expected.ToString();

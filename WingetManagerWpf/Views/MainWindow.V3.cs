@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using WingetManagerWpf.Controls;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Models;
 using WingetManagerWpf.ViewModels;

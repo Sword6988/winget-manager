@@ -1,0 +1,99 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ==================================================================
+       SDK-style side project: build the legacy WPF app with `dotnet build`.
+
+       WHY THIS EXISTS
+       WingetManagerWpf.csproj is a legacy (non-SDK) project. `dotnet msbuild`
+       can compile its C# but never runs the WPF markup compile pass, so every
+       x:Name-generated field is missing and the build dies with hundreds of
+       CS0103 errors. The repo's build-release.bat solves this with Visual
+       Studio MSBuild or the offline toolchain in tools/build-deps; neither
+       of which is present on a machine that only has the .NET SDK.
+
+       This project reuses the exact same sources / XAML / resources through
+       SDK-style globs plus UseWPF, so the markup compile does run and the
+       output is equivalent to the main project's single-file exe.
+
+       IMPORTANT: the main project is NOT modified by this. Every setting
+       below mirrors it deliberately; keep them in sync when it changes:
+         AssemblyName / RootNamespace / LangVersion / PlatformTarget
+         ApplicationManifest / ApplicationIcon / DefineConstants
+       ================================================================== -->
+
+  <PropertyGroup>
+    <!-- Repo root is two levels up from tools/pack-sdk/ -->
+    <SrcDir>$(MSBuildThisFileDirectory)..\..\WingetManagerWpf\</SrcDir>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\</BaseIntermediateOutputPath>
+    <OutputPath>$(MSBuildThisFileDirectory)out\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+
+    <!-- Mirrors WingetManagerWpf.csproj -->
+    <RootNamespace>WingetManagerWpf</RootNamespace>
+    <AssemblyName>WingetManager</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+    <GenerateSerializationAssemblies>Off</GenerateSerializationAssemblies>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <ApplicationManifest>$(SrcDir)app.manifest</ApplicationManifest>
+    <ApplicationIcon>$(SrcDir)Assets\app.ico</ApplicationIcon>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+
+    <!-- Portable build: exactly one exe, no .config, no .pdb -->
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+
+    <!-- The source tree ships its own AssemblyInfo.cs -->
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <EnableDefaultResourceItems>false</EnableDefaultResourceItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(SrcDir)**\*.cs"
+             Exclude="$(SrcDir)obj\**;$(SrcDir)bin\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- App.xaml is the ApplicationDefinition (generates Main);
+         every other XAML is a Page (generates BAML + *.g.cs). -->
+    <ApplicationDefinition Include="$(SrcDir)App.xaml" />
+    <Page Include="$(SrcDir)**\*.xaml"
+          Exclude="$(SrcDir)obj\**;$(SrcDir)bin\**;$(SrcDir)App.xaml" />
+
+    <!-- The icon is both the window Icon (pack URI assets/app.ico) and the
+         exe icon. Because the file lives outside this project directory it
+         MUST carry Link=, otherwise the resource logical name degrades to
+         "app.ico" and the window fails at runtime with
+         XamlParseException: cannot find resource 'assets/app.ico'. -->
+    <Resource Include="$(SrcDir)Assets\app.ico" Link="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Export templates: LogicalName must match the main project verbatim
+         (Core/Templates.cs resolves them by bare file name). -->
+    <EmbeddedResource Include="$(SrcDir)Templates\restore-bat.tmpl">
+      <LogicalName>restore-bat.tmpl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="$(SrcDir)Templates\uninstallable.html.tmpl">
+      <LogicalName>uninstallable.html.tmpl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="$(SrcDir)Templates\uninstallable-empty.html.tmpl">
+      <LogicalName>uninstallable-empty.html.tmpl</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

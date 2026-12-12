@@ -126,10 +126,6 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="Controls\DialogChrome.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
     <Page Include="Controls\EmptyStatePanel.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -250,10 +246,7 @@
     <Compile Include="Controls\StatCard.cs" />
     <Compile Include="Controls\TextDraw.cs" />
     <Compile Include="Controls\ThemeLookup.cs" />
-    <Compile Include="Controls\DialogChrome.xaml.cs">
-      <DependentUpon>DialogChrome.xaml</DependentUpon>
-      <SubType>Code</SubType>
-    </Compile>
+    <Compile Include="Controls\DialogChrome.xaml.cs" />
     <Compile Include="Controls\EmptyStatePanel.xaml.cs">
       <DependentUpon>EmptyStatePanel.xaml</DependentUpon>
       <SubType>Code</SubType>

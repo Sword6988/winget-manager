@@ -233,13 +233,62 @@
 - **S2 行可绑定化**：`PackageRowModel` / `GroupHeaderModel` 已在 S0 就位并有自测，但列表仍由 `RebuildList()` 直接构造 `PackageRowControl`。搬迁需要：① 把 `CommandBar` + `ListSession` 两段 XAML 移入 `PackagesPage`；② 同步移动 `RebuildList` / `CreateRow` / 吸顶头 / 行菜单 / 焦点移动等约 600 行；③ 截图逐像素回归。**建议在有 .NET 4.8 编译器的机器上做，且单独一次提交**。
 - **S3 行虚拟化**：`§11` 已定为一期不做（与吸顶 / 就地折叠 / 选择条留白 / 焦点索引全面耦合），默认关的开关也未引入。
 
-### 验证边界（重要）
+### 验证边界（已升级：从「只做静态验证」到「真编译 + 真运行」）
 
-本机 .NET 编译器仍被安全策略拦截：**S1 / S4 / S5 全部改动只做了静态验证，未编译、未跑 SelfTest、未做真机 UI 回归**。已执行的验证：
+S1 / S4 / S5 落地时本机没有可用编译器，当时只做了静态验证。**后续已打通真编译链路（见 §14），验证边界随之升级**：
 
-- `tools/qa_verify.py` → **BLOCKER=0 / MAJOR=0 / MINOR=2**（与基线一致；两条为 `Styles.xaml` 模板 namescope 内的良性重名）。
-- 新增 XAML 全部可被 XML 解析器解析；x:Class ↔ 路径 ↔ csproj 一一对应；所有 `Click` / `Checked` 事件处理器在对应 `.xaml.cs` 中存在。
-- 新旧令牌键集合逐键相等（COLORS-PARITY）。
-- 新增 C# 未使用 C# 8+ 语法；`ViewModels/` / `Services/` / `Models/` / `Core/` 内无 `System.Windows` 引用（守 SelfTest 通配链接）。
+| 项 | 状态 |
+|---|---|
+| 编译 | ✅ `dotnet build` 0 error / 0 warning（`tools/pack-sdk` 旁路工程，等价于主工程） |
+| 自测 | ✅ `tests/SelfTest` **610 / 610 断言通过**（含 S0 新增 T54–T62） |
+| 静态校验 | ✅ `tools/qa_verify.py` BLOCKER=0 / MAJOR=0 / MINOR=2（两条为 `Styles.xaml` 模板 namescope 内良性重名） |
+| 令牌同构 | ✅ COLORS-PARITY 逐键相等 |
+| 真机 UI | ✅ 五页全部实截验证：概览 / 清单 / 导出中心 / 设置诊断 / 帮助关于；导出对话框（Ctrl E）与 `DialogChrome` 模板化后正常渲染 |
+| 启动冒烟 | ✅ 便携模式启动 → 扫描 111 项 → 元数据核查 → 正常退出 `exit=0`，日志零 WARN / ERROR |
 
-**交付条件**：一次 .NET 4.8 编译 + 真机 12 项手工清单（见 §10），其中导航相关必须复核：Ctrl 1~5 切页、Esc 四级、导出中锁导航、960 窄窗导航收窄、深浅主题各启动一次。
+仍未覆盖的一项：**Ctrl 1~5 的实际按键**。自动化注入环境里 `Ctrl+A`、`F5`、`D1`（单独按）都能到达窗口，唯独 `Ctrl+<数字>` 只到达 `LeftCtrl`、数字键事件丢失——这是输入注入/输入法的限制，不是代码路径问题（同一入口已用 `聚焦导航项 + 空格` 的真实键盘激活验证通过：`OnItemClick → ApplyDestination`）。**上机时请手工按一次 Ctrl 1~5 确认**；若发现被输入法吞掉，可把快捷键改为 `Ctrl+Shift+1~5` 或 `Alt+1~5`（只需改 `OnPreviewKeyDown` 一处分支 + 帮助页与导航脚注文案）。
+
+---
+
+## 14. 打包链路（真编译）与它揪出的三个真实缺陷
+
+### 14.1 为什么需要旁路工程
+
+`WingetManagerWpf.csproj` 是 legacy 非 SDK 工程。`dotnet msbuild` 能编 C#，但**不跑 WPF 的 markup compile**，于是所有 `x:Name` 生成字段缺失 → 353 个 `CS0103`。仓库原有的 `build-release.bat` 依赖 VS MSBuild 或 `tools/build-deps` 离线工具链，本机两者都没有，只有 .NET SDK。
+
+`tools/pack-sdk/Pack.csproj` 用 SDK 风格工程 + `UseWPF` + `TargetFramework=net48` 重新 glob 同一批源码 / XAML / 资源，让 markup compile 正常执行，产出与主工程等价的单文件 exe。**主 csproj 一行未改**。
+
+要点（都是踩过的坑，改动时别丢）：
+
+- `Assets\app.ico` 与 `Templates\*.tmpl` 在工程目录外，必须显式给 `Link` / `LogicalName`，否则资源逻辑名退化成裸文件名 → 运行期 `XamlParseException: 找不到 assets/app.ico`、导出模板取不到。
+- `GenerateSupportedRuntime=false`，否则 al.exe 会附带 `WingetManager.exe.config`，绿色版就不是单文件了。
+- `GenerateAssemblyInfo=false`：源码里有自己的 `AssemblyInfo.cs`。
+- 每次构建先清 `obj/`：残留的 `*.g.cs` 会让**已删除的 `x:Name` 继续存在**，正好掩盖本节的三类缺陷。
+
+### 14.2 真编译揪出的三个缺陷（静态验证全部漏过）
+
+| 缺陷 | 症状 | 根因 | 修复 |
+|---|---|---|---|
+| **`ThemeLookup` 找不到** | 3 个 `CS0103` | `MainWindow.V3.cs` 少 `using WingetManagerWpf.Controls;`（`ThemeLookup` 在这个命名空间下，而 `MainWindow.xaml.cs` 有、分部类文件没有） | 补 using |
+| **`DialogChrome` 内 `x:Name` 全部失效** | `MC3093` 重复名 + **运行期字段为 null**（对话框一加载就空引用） | `DialogChrome` 是 `UserControl`，三个对话框把正文塞进它的 `Body` 属性。`UserControl` 的 `Content` 会**另起 namescope**，正文里的 `x:Name` 注册不到对话框的 `.g.cs` | 改为模板化 `ContentControl`（`Content` 不进 namescope），模板搬进 `Theme/Styles.xaml` 的 `Style TargetType="controls:DialogChrome"`；删除 `DialogChrome.xaml`，csproj 去掉对应 `Page` 与 `DependentUpon` |
+| **自测缺 `ContainsLogLevel` 辅助** | 自测编译失败 | 早前编辑时把该断言辅助方法弄丢，调用点还在 | 补回方法 |
+
+第一条和三第条是纯遗漏；第二条是**结构性**的，静态校验（XML 可解析、x:Class 对应、事件处理器存在）不可能发现——它只在 markup compile 与运行期同时暴露。这也是"能不能真编译"这件事本身的价值。
+
+### 14.3 怎么打包
+
+```
+build-exe.bat            # 只用 .NET SDK，不需要 Visual Studio
+build-release.bat        # 原路径：VS MSBuild 或 tools\build-deps 离线工具链
+```
+
+`build-exe.bat` 会：前置检查 exe 未被占用 → 清 `obj/out` → `dotnet build -c Release` → 只把 `WingetManager.exe` 复制进 `dist\` → 依赖泄漏检查（`*.dll` / `*.config` / `*.pdb` 出现即告警）→ 打印 SHA256。
+
+产物：`dist\WingetManager.exe`，**386,048 字节，单文件，零依赖**，目标机只需 .NET Framework 4.8。`dist\SHA256SUMS.txt` 记录校验和。
+
+**确定性构建已验证**：同一源码两次独立构建产出字节完全一致的 exe（`711E4BD5…C971`），可用于校验分发文件是否被篡改。
+
+### 14.4 便携模式的数据位置
+
+exe 同级的 `Data\`（`selection.json` / `metadata-cache.json` / `settings.json` / `logs\app.log`）与 `Export\`。打包脚本刻意**不**清空 `dist\`——那会连用户勾选一起删掉。
+

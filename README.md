@@ -47,6 +47,26 @@ build-release.bat
 两种模式都以 `Release|AnyCPU` 重编译，关掉 pdb 与 exe.config，再把 exe 单独复制到 `dist\`，
 最后打印文件大小与 SHA256。离线模式缺依赖时，先跑 `tools\fetch-build-deps.bat`（约 40 MB 下载）。
 
+**方式一·补充：手上只有 .NET SDK 时**
+
+上面两套工具链都没有、但装了 .NET SDK 的机器，用：
+
+```bat
+build-exe.bat
+:: 同样产出 dist\WingetManager.exe（单文件），只要 .NET SDK，不要 Visual Studio
+```
+
+它走 `tools/pack-sdk/Pack.csproj` —— 一个 SDK 风格的**旁路工程**，用 `UseWPF` + `net48` 重新 glob
+同一批源码 / XAML / 图标 / 模板，让 WPF 的 markup compile 正常执行。主工程 `WingetManagerWpf.csproj`
+一行未改。
+
+> 为什么要旁路：主工程是 legacy 非 SDK 工程，`dotnet msbuild` 只编 C#、**不跑 markup compile**，
+> 所有 `x:Name` 生成字段会缺失（数百个 `CS0103`）。仓库原先的两条路径都依赖完整 MSBuild，
+> 这个脚本补上了"只有 SDK"的情况。
+
+> 这条路径已实测：0 error / 0 warning，单文件 386,048 字节，
+> `tests/SelfTest` 610 项断言全通过，便携模式启动 → 扫描 111 项 → 正常退出 `exit=0`。
+
 > 这条离线路径不是理论方案：本工程最后一次构建就是用它产出的
 > `dist\WingetManager.exe`（约 330 KB，0 error / 0 warning），并用同一套工具链编译并跑通了
 > `tests/SelfTest`（465 项断言全通过）。

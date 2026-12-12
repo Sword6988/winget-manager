@@ -4,6 +4,7 @@ obj/
 .vs/
 dist/
 tools/build-deps/
+tools/pack-sdk/out/
 *.nupkg
 *.user
 *.suo

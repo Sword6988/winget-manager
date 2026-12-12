@@ -14,7 +14,16 @@ namespace WingetManagerWpf.Controls
     /// 漏一处就只有某个对话框手感不对。现在差异全部收敛成依赖属性。
     /// </para>
     /// <para>
-    /// 用法：
+    /// 为什么是 <see cref="ContentControl"/>（模板化）而不是 <c>UserControl</c>：
+    /// UserControl 的 XAML 在解析时会给实例压一个 namescope，外部通过
+    /// <c>&lt;controls:DialogChrome.Body&gt;</c> 塞进来的正文会被算进那个 namescope，
+    /// 于是正文里的 <c>x:Name</c> 既过不了 markup compile（MC3093），
+    /// 运行时生成的字段也是 null（对话框一加载就空引用）。
+    /// ContentControl 的 Content 不参与模板 namescope，正文的 x:Name 正常注册到外层窗口。
+    /// 外观在 Theme/Styles.xaml 的同名隐式样式里，与改动前逐像素一致。
+    /// </para>
+    /// <para>
+    /// 用法（未变）：
     /// <code>
     /// &lt;controls:DialogChrome x:Name="Chrome" CloseGlyph="{StaticResource Glyph.Window.Close}"&gt;
     ///     &lt;controls:DialogChrome.Body&gt; ...正文... &lt;/controls:DialogChrome.Body&gt;
@@ -23,7 +32,7 @@ namespace WingetManagerWpf.Controls
     /// 高度仍由 <see cref="DialogSizer.FitToContent"/> 在 Loaded 时量 <see cref="Card"/>。
     /// </para>
     /// </summary>
-    public partial class DialogChrome : UserControl
+    public class DialogChrome : ContentControl
     {
         /// <summary>大标题（20 Bold）。留空则整行不出现。</summary>
         public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(
@@ -56,17 +65,18 @@ namespace WingetManagerWpf.Controls
             "DragAnywhere", typeof(bool), typeof(DialogChrome),
             new PropertyMetadata(false));
 
+        // ── 模板部件（OnApplyTemplate 里取，取不到就整体降级为「无标题栏的卡片」） ──
+        private Border _rootBorder;
+        private Grid _titleBarArea;
+        private ContentControl _iconHost;
+        private TextBlock _titleText;
+        private TextBlock _subtitleText;
+        private Button _closeButton;
+
         public DialogChrome()
         {
-            InitializeComponent();
-
-            // 拖动接线放在代码里：标题栏永远可拖，整卡可拖由 DragAnywhere 决定
-            TitleBarArea.MouseLeftButtonDown += OnDragArea;
-            RootBorder.MouseLeftButtonDown += OnDragArea;
-            CloseButton.Click += OnCloseClick;
-
-            RefreshHeader();
-            ApplyCloseGlyph(null);
+            // 模板还没套上时属性就会被赋值（对话框在构造里设 Title/Subtitle），
+            // 所以这里不碰任何部件，等 OnApplyTemplate 一次性从当前属性值刷新。
         }
 
         /// <summary>大标题。</summary>
@@ -104,19 +114,54 @@ namespace WingetManagerWpf.Controls
             set { SetValue(DragAnywhereProperty, value); }
         }
 
-        /// <summary>正文承载区。</summary>
+        /// <summary>正文承载区（= <see cref="ContentControl.Content"/>）。</summary>
         public object Body
         {
-            get { return BodyHost.Content; }
-            set { BodyHost.Content = value; }
+            get { return Content; }
+            set { Content = value; }
         }
 
         /// <summary>
         /// 外层卡片（带 18px 阴影留边的那层 Border）。<see cref="DialogSizer"/> 量高度用它。
+        /// 模板套上之前为 null —— 调用点都在 Loaded 之后，正常不会拿到 null。
         /// </summary>
         public FrameworkElement Card
         {
-            get { return RootBorder; }
+            get { return _rootBorder; }
+        }
+
+        public override void OnApplyTemplate()
+        {
+            base.OnApplyTemplate();
+
+            _rootBorder = GetTemplateChild("RootBorder") as Border;
+            _titleBarArea = GetTemplateChild("TitleBarArea") as Grid;
+            _iconHost = GetTemplateChild("IconHost") as ContentControl;
+            _titleText = GetTemplateChild("TitleText") as TextBlock;
+            _subtitleText = GetTemplateChild("SubtitleText") as TextBlock;
+            _closeButton = GetTemplateChild("CloseButton") as Button;
+
+            // 拖动接线放在代码里：标题栏永远可拖，整卡可拖由 DragAnywhere 决定
+            if (_titleBarArea != null)
+            {
+                _titleBarArea.MouseLeftButtonDown += OnDragArea;
+            }
+
+            if (_rootBorder != null)
+            {
+                _rootBorder.MouseLeftButtonDown += OnDragArea;
+            }
+
+            if (_closeButton != null)
+            {
+                _closeButton.Click += OnCloseClick;
+            }
+
+            // 模板换上时属性可能已经设过了（构造里设的 Title/Subtitle/CloseGlyph），
+            // 这里统一回放一次，避免「先设值后套模板」导致标题永远是空的
+            RefreshHeader();
+            ApplyHeaderIcon(HeaderIcon);
+            ApplyCloseGlyph(CloseGlyph);
         }
 
         private static void OnHeaderChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -153,25 +198,41 @@ namespace WingetManagerWpf.Controls
         /// </summary>
         private void RefreshHeader()
         {
+            if (_titleText == null || _subtitleText == null)
+            {
+                // 模板未套上：值已经在依赖属性里，OnApplyTemplate 会回放
+                return;
+            }
+
             string title = Title ?? string.Empty;
             string subtitle = Subtitle ?? string.Empty;
 
-            TitleText.Text = title;
-            TitleText.Visibility = title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _titleText.Text = title;
+            _titleText.Visibility = title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            SubtitleText.Text = subtitle;
-            SubtitleText.Visibility = subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            SubtitleText.Margin = title.Length > 0 ? new Thickness(0, 2, 0, 0) : new Thickness(0);
+            _subtitleText.Text = subtitle;
+            _subtitleText.Visibility = subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _subtitleText.Margin = title.Length > 0 ? new Thickness(0, 2, 0, 0) : new Thickness(0);
         }
 
         private void ApplyHeaderIcon(object icon)
         {
-            IconHost.Content = icon;
-            IconHost.Visibility = icon == null ? Visibility.Collapsed : Visibility.Visible;
+            if (_iconHost == null)
+            {
+                return;
+            }
+
+            _iconHost.Content = icon;
+            _iconHost.Visibility = icon == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void ApplyCloseGlyph(DataTemplate glyph)
         {
+            if (_closeButton == null)
+            {
+                return;
+            }
+
             DataTemplate template = glyph;
             if (template == null)
             {
@@ -180,7 +241,7 @@ namespace WingetManagerWpf.Controls
 
             if (template != null)
             {
-                CloseButton.ContentTemplate = template;
+                _closeButton.ContentTemplate = template;
             }
         }
 
@@ -209,7 +270,7 @@ namespace WingetManagerWpf.Controls
                 return;
             }
 
-            if (!DragAnywhere && !ReferenceEquals(sender, TitleBarArea))
+            if (!DragAnywhere && !ReferenceEquals(sender, _titleBarArea))
             {
                 return;
             }
