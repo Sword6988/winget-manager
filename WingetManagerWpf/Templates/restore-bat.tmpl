@@ -78,30 +78,32 @@ echo       如需升级软件，请先更新 App Installer（应用安装程序�
 goto :after_upgrade
 
 :pin_ok
+rem 先问、后钉：确认放在 pin add 之前——若用户在提示处 Ctrl+C 或直接关窗口，
+rem 机器上不会留下「钉了没清」的阻断性包钉。那种残留最难自查，还会让该包以后永远升不了。
+rem 输入清洗三步：剥引号 → 去空格 → 比首字符。Y / y / yes / Y+空格 都算同意；
+rem 直接回车（空值）与任何非 Y 输入统一按跳过处理。展开一律留在引号内，
+rem 所以输入里万一有特殊字符，也不会被当成命令分隔符。
+set "WP_CONFIRM="
+set /p "WP_CONFIRM=  确认升级整机所有软件？[Y=升级 / 直接回车=跳过] "
+set "WP_CONFIRM=%WP_CONFIRM:"=%"
+set "WP_CONFIRM=%WP_CONFIRM: =%"
+if /i "%WP_CONFIRM:~0,1%"=="Y" goto :pin_do
+echo   [i] 已跳过「升级全部软件」，直接进入下一步。
+goto :skip_upgrade
+
+:pin_do
 rem 已有包钉（可能是你自己钉的）→ 不动它，升级时它天然被 --all 跳过
 set "WP_TEMP_PIN="
-set "WP_HAS_PIN="
 winget pin list --accept-source-agreements 2>nul | findstr /i /c:"{{DEFERRED_ID}}" >nul
-if not errorlevel 1 set "WP_HAS_PIN=1"
-if defined WP_HAS_PIN goto :pin_ready
+if not errorlevel 1 goto :do_upgrade
 rem 没有包钉 → 临时钉一个。钉失败绝不能硬升：那正是「代理被升断」的现场
 set "WP_TEMP_PIN=1"
 winget pin add --id {{DEFERRED_ID}} --exact --blocking --accept-source-agreements >nul 2>&1
-if not errorlevel 1 goto :pin_ready
+if not errorlevel 1 goto :do_upgrade
 set "WP_TEMP_PIN="
 echo   [!] 临时包钉失败，已跳过「升级全部软件」这一步。
 echo       原因：没能钉住 {{DEFERRED_ID}}，硬升可能中断代理，导致后面导入全部失败。
 echo       可先手动执行 winget pin add --id {{DEFERRED_ID}} --exact --blocking 再重跑本脚本。
-goto :skip_upgrade
-
-:pin_ready
-rem 确认：这一步升的是整机所有软件，破坏面远大于「恢复清单」，所以要显式点头。
-rem 输入先剥掉引号，避免用户敲进 " 把下面 if 的引号配对打乱（& 落在引号内本就按字面处理）。
-set "WP_CONFIRM="
-set /p "WP_CONFIRM=  确认升级整机所有软件？[Y=升级 / 直接回车=跳过] "
-set "WP_CONFIRM=%WP_CONFIRM:"=%"
-if /i "%WP_CONFIRM%"=="Y" goto :do_upgrade
-echo   [i] 已跳过「升级全部软件」，直接进入下一步。
 goto :skip_upgrade
 
 :do_upgrade

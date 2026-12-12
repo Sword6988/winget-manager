@@ -917,14 +917,36 @@ namespace WingetManagerWpf.SelfTest
             True(text.Contains("if not errorlevel 1 goto :pin_ok"), "先探测 pin 能力，不支持则跳步");
             True(skipOld > 0 && text.IndexOf("\r\n:after_upgrade", StringComparison.Ordinal) > upg,
                  "跳转目标在 upgrade --all 之后（真的跳过了，不是空跳）");
-            True(text.Contains("if not errorlevel 1 goto :pin_ready"),
-                 "pin add 失败也跳过升级（钉不住就别升）");
+            int pinAdd = text.IndexOf("winget pin add", StringComparison.Ordinal);
+            True(pinAdd > 0
+                 && text.IndexOf("if not errorlevel 1 goto :do_upgrade", pinAdd, StringComparison.Ordinal) > pinAdd,
+                 "pin add 成功才升级（钉不住就别升）");
 
-            // 整机升级的破坏面远大于「恢复清单」，必须有显式 Y 确认，且在 upgrade 之前
+            // 整机升级的破坏面远大于「恢复清单」，必须有显式 Y 确认。
+            // 位置有两重要求：在 upgrade 之前（不确认不准升），也在 pin add 之前——
+            // 若用户在这个提示处 Ctrl+C 或直接关窗口，此时 pin 还没建，机器上不会留残留。
             int confirm = text.IndexOf("set /p \"WP_CONFIRM=", StringComparison.Ordinal);
             True(confirm > 0, "整机升级前有交互确认");
-            True(text.Contains("if /i \"%WP_CONFIRM%\"==\"Y\" goto :do_upgrade"), "只有 Y 才继续升级");
+            True(text.Contains("if /i \"%WP_CONFIRM:~0,1%\"==\"Y\" goto :pin_do"),
+                 "只有 Y（取首字符）才继续升级");
             True(confirm < upg, "确认在 upgrade --all 之前");
+            True(confirm < add, "确认在 pin add 之前（提示处中断不会留下临时包钉）");
+
+            // 输入解析容错：剥引号（防 if 的引号配对被打乱）→ 去空格（Y␣ / ␣Y / yes 都算同意）。
+            // 两条都必须夹在 set /p 与判断之间，顺序不能反。
+            int stripQuote = text.IndexOf("set \"WP_CONFIRM=%WP_CONFIRM:\"=%\"", confirm, StringComparison.Ordinal);
+            int stripSpace = text.IndexOf("set \"WP_CONFIRM=%WP_CONFIRM: =%\"", confirm, StringComparison.Ordinal);
+            True(stripQuote > confirm, "剥掉输入里的引号");
+            True(stripSpace > stripQuote, "再去掉输入里的空格（空格不影响判定）");
+
+            // 提示行要能在一屏 80 列里放下：cmd 的 set /p 不会续行，超宽会折到下一行，
+            // 用户看到的输入位置就和提示分了家。宽度按中文 2 列算（EncodedText.DisplayWidth）。
+            int promptStart = confirm + "set /p \"WP_CONFIRM=".Length;
+            int promptEnd = text.IndexOf('"', promptStart);
+            string promptText = text.Substring(promptStart, promptEnd - promptStart);
+            True(promptText.Contains("直接回车=跳过"), "提示写明「直接回车=跳过」，与空值即跳过的实现一致");
+            int promptWidth = EncodedText.DisplayWidth(promptText);
+            True(promptWidth <= 80, "提示行 " + promptWidth + " 列（≤80，不折行）");
 
             // import 失败必须可见并非零退出（原版无论成败都打印「执行结束」）
             int imp = text.IndexOf("winget import -i", StringComparison.Ordinal);
