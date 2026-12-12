@@ -1,0 +1,216 @@
+# UI 重构设计说明 — v7「任务目的地工作台」
+
+> 状态：**定稿**（本次「推倒重新设计」需求的最终交付方案）。历史 v2/v5 说明见 `docs/UI-DESIGN.md` / `docs/UI-DESIGN-v5.md`；本文覆盖其导航与布局取舍。
+> 目标：**保留全部核心功能与业务流程，零业务回归**，只重构信息架构、导航、布局、视觉、组件与交互。
+> 兼容性：零新增 NuGet 依赖（`WingetManagerWpf.csproj` 零包引用不变）；`SelfTest` / `qa_verify` 守门不变；数据契约与三产物字节规则不动。
+> 本方案所有结论均以实读代码核验；三处关键事实纠正见 §0。
+
+---
+
+## 0. 定稿前的事实纠正（与中途推测不同，直接决定实现成本）
+
+| # | 推测 | 实读结论 | 影响 |
+|---|---|---|---|
+| 1 | 换字典 + `DynamicResource` 可运行时热切 | 全仓 **304 处 `StaticResource`、0 处运行时 `DynamicResource`**（唯一命中是 `Theme/Tokens.xaml:194` 的一句注释）。静态资源加载即固化 | 主题改为**设置项 + 重启生效**，不做运行时热切 |
+| 2 | `StatCard` 可「搬运」到概览页 | `StatCard` **零引用**（仅定义 + `Metrics` 常量） | 概览统计卡需**新接**，不是搬运 |
+| 3 | 设置页可做「重置配置」、清理缓存现成 | `AppConfig` 全是只读环境变量、无写入路径；`RuntimeCache` 只有 `Get/Put/Count` | 设置页只能「查看 + 引导」；「清理缓存」需**新增 `RuntimeCache.Clear()` API** |
+
+---
+
+## 1. 问题诊断（均有代码证据）
+
+| # | 问题 | 证据 |
+|---|---|---|
+| 1 | 零应用级导航，5 类任务挤在 `⋯` 菜单 + 快捷键，新用户不可发现 | `MainWindow.xaml` 命令条 `ViewHost` 右侧溢出菜单 |
+| 2 | 命令条过载：搜索 + 分类四态 + 视图三态 + 扫描 + `⋯` 同排，两个正交维度混排 | `MainWindow.xaml:173-250` |
+| 3 | 巨型 code-behind ≈2960 行，展示与业务纠缠 | `MainWindow.xaml.cs:1486`、`MainWindow.V3.cs:743`、`ExportDialog.xaml.cs:730` |
+| 4 | 核心产出（导出）被降级为模态两页切换，无独立空间与历史 | `ExportDialog` FormPage / SuccessPage |
+| 5 | 错误态单薄：ScanFailed / NoWinget / Cancelled 仅状态条文案，恢复动作与现场脱节 | `Core/Strings.cs:63-65`、三对话框 |
+| 6 | 层级靠颜色不靠结构：单一 `ListCard` + 非虚拟化 `SectionsHost` | `MainWindow.xaml:263-289` |
+| 7 | 主题名实不符：仅两套浅色字典却处处注释「换主题」 | `App.xaml:11-14`、`Tokens.xaml` 多处注释 |
+
+---
+
+## 2. 信息架构与导航
+
+三条核心任务流：
+1. **首次使用**：确认 winget → 理解价值 → 扫描
+2. **日常重装**：扫描 → 筛选 → 勾选 → 导出 → 恢复
+3. **排查失败**：失败 / 无 winget → 诊断 → 重试
+
+落地为 **5 个一级目的地**：
+
+| 目的地 | 角色 |
+|---|---|
+| **概览** | 新用户入口，价值说明 + 主扫描 CTA + 统计 |
+| **软件清单（默认主页）** | 高频主作业：搜索 / 分类 / 视图 / 勾选原地完成 |
+| **导出中心** | 核心产出：目录 / 前缀 / 三产物 / 成功记录 |
+| **设置与诊断** | winget 状态 / 数据目录 / 缓存 / 日志 |
+| **帮助与关于** | 引导 / 快捷键表 / 关于 |
+
+导航切换**不打断主作业**（清单状态跨页保留）。关键取舍：导航只承载**任务目的地**，**不把「软件 / 运行库 / winget 不支持」做成导航项**——它们仍是清单页内的分段器，因此没有犯 `docs/ui-v3/UI-DESIGN-v3.md §2` 所否决的错误。历史 v3 §2 曾否决左侧导航（单一对象、白吃 200px），但本次需求明确要求「重新规划信息架构与导航方式」，属更高优先级的新决策，**覆盖历史取舍**；≤1040px 时 NavRail 收窄折叠以回应宽度担忧。
+
+---
+
+## 3. 关键页面设计
+
+| 页面 | 目标与布局 | 迁移来源 |
+|---|---|---|
+| **概览** | 新用户 30 秒懂价值。上次扫描时间 + 主扫描 CTA、4 张统计卡（总数 / 可重装 / 已选 / 不支持）、最近导出入口、快捷任务 | 统计卡**新接**（`StatCard` 原零引用）；扫描按钮从命令条升级为主 CTA，清单页保留入口 |
+| **软件清单** | 高频主作业：搜索（130ms 防抖，`id:` / `name:`）+ 分类四态 + 视图三态同区，分组列表 + 浮动选择条 + 状态面板 | 继承原命令条 + 内容区；两分段器归位，维度不变 |
+| **导出中心** | 让核心产出可追溯：输出目录 / 前缀、三产物勾选（json / bat-GBK / HTML）、内联成功卡、最近产物 | `ExportDialog` 两页切换 → 常驻表单 + 内联成功，取消页切换；保留 busy 遮罩 |
+| **设置与诊断** | 排查集中：winget 状态 + 引导、数据目录入口、缓存条目数、**清理缓存（需新增 API）**、日志查看 + 复制 | `WingetGuideDialog` → 页内引导；`DataDirText` / `LogBadgeButton` → 可点卡 |
+| **帮助与关于** | 引导 / 快捷键表 / 关于三 Tab，隐藏快捷键变可见表 | `AboutDialog` → 页内 |
+
+**模态处置**：
+- **页面化** = 三个对话框（About / WingetGuide / Export）。
+- **保留模态** = 清缓存 / 覆盖产物等瞬决确认（仍用 `DialogChrome`）。
+- **导出互斥不可丢**：`ExportDialog.xaml.cs:24-27` 明确模态是为防两条链同写一个 bat。页面化后由 `IBusyGate.IsBusy=true` 统一实现「锁定导航 + 禁重复导出 + busy 遮罩 + 禁相关快捷键」。
+
+---
+
+## 4. 视觉风格系统
+
+两层解耦：**Palette（浅 / 深各一份原值）→ Semantic（控件只引语义层）**。
+
+| 原令牌 | 语义令牌 |
+|---|---|
+| `Brush.Bg / Card / Band / Bar` | `Surface.Canvas / Card / Band / Raised` |
+| `Text / Muted / Muted2 / Muted3` | `Text.Primary / Secondary / Tertiary / Disabled` |
+| `BrandSolid` | `Accent.Base` |
+| （新增） | `State.Success / Warning / Error / Info` |
+
+- 弃用 `Brush.AccentGradient`（已退役实色）、`Brush.CheckLine` 并入 `Border.Strong`。
+- 字号收 5 档、圆角收 4 档、间距统一 4px 栅格。
+- **状态色不单独承载语义**：必须配图标 + 文字。
+- 禁用态用文字色 + 40% 透明，不改结构；焦点环所有可聚焦控件统一且**禁止移除**。
+
+---
+
+## 5. 组件层级与交互反馈
+
+- **Shell 层**：AppShell / NavRail / TitleBar(48) / StatusBar(34)
+- **Page 层**：5 个 Page，只做布局编排与状态分发，不写业务
+- **领域层**：ScanLauncher（六态）/ InventoryList / SelectionBar / ExportForm / DiagnosticsPanel / LogViewer / 状态三件套（补 `ErrorStatePanel`）
+- **基础层**：现有 8 个自绘控件 + `DialogChrome` / `DialogSizer` + `Styles.xaml` 基础样式
+
+**反馈规范**（全部沿用现网已验证节奏，零回归）：
+- 扫描即时切 Scanning + `MiniProgress`；首扫 `SkeletonPanel`；**不全局遮罩**（只读操作不阻塞）
+- 搜索沿用 130ms 防抖；勾选计数沿用 400ms 合并
+- Toast 沿用 2200ms 且排队不叠加
+- **保留单快照撤销**（5.2s / Ctrl+Z / 覆盖 4 类减少勾选），页面化后仍全局跨页可用
+- 大批量警告用 `CountPill` 就地显示，不弹窗
+
+---
+
+## 6. 空 / 异常状态矩阵
+
+| 触发 | 表现 | 动作 | 现状位置 |
+|---|---|---|---|
+| 首启无缓存 | 骨架 +「正在准备」 | 等待 / 扫描 | Boot / `SkeletonPanel` |
+| 无 winget | 诊断页顶部红卡 + 引导，清单扫描按钮禁用 | 按引导安装 / 重测 | NoWinget（原独立模态） |
+| 扫描中 | 进度 + 骨架，可浏览旧数据 | 等待 / 取消 | Scanning |
+| 扫描失败 | **就地** ErrorPanel「已保留上次数据」+ 原因 | 重试 / 诊断 | ScanFailed（原仅状态条） |
+| 扫描取消 | 状态条提示 + 旧数据保留，无错误面板 | 重扫 | Cancelled |
+| 搜索无命中 | EmptyState「没有匹配」+ 清除筛选 | 清空 | `VisibilityQuery` 空结果 |
+| 空勾选 | 导出按钮禁用 +「请先勾选」 | 去清单 | SelectionBar / ExportForm |
+| 全不可重装 | 释义空态 + 看其他分类 | 切分类 | 分类四态 |
+| 导出中 | busy 遮罩 + 导航锁 + 进度 | 等待 | 新增（原模态天然阻塞） |
+| 写入失败 | **整体回滚** + 原因 + 重试 + 输出目录链接 | 重试 / 日志（Ctrl+L） | `AtomicFile` 已具原子写基础 |
+| 回滚自身失败 | **最高严重级**错误卡「部分文件可能已改变，请检查」+ 输出目录链接 + Ctrl+L 日志入口 | 检查 / 日志 | 新增 |
+| 配置损坏 | 启动进诊断页醒目告警「已用默认设置」，不阻断 | 查看 | 原走异常无处理 |
+
+> 须区分「失败保留旧数据」与「无数据」两套文案，避免误导。
+
+---
+
+## 7. 响应式适配
+
+对齐现有契约：默认 **1240×880 / 最小 960×600**（撤销 <720 档——与 `Metrics.MinWidth=960` 冲突）。
+
+三档 `LayoutState`：**Wide ≥1240 / Medium 1040–1240 / Compact 960–1040**。
+- 边距固定 16，**只压缩不隐藏**：搜索 340→220→180、重扫收图标保留 tooltip、分段内边距 10→7
+- 复用现有 `PackageRowControl.SetCompact`（`:157`）
+- 用 `SizeChanged` 写 VM 的 `LayoutState`，XAML 用 `DataTrigger` 改列宽与次要列 Visibility，Converter 仅 `IValueConverter`
+- <960 的底部导航归三期；DPI 沿用 PerMonitorV2；字号 0.5 倍数；125% / 150% 复核 1.5px 焦点环与 1px 描边
+
+**快捷键作用域**：
+- **清单页专属**（仅清单页活跃才生效）：`Ctrl+F` / `Ctrl+A` / `Ctrl+Shift+A` / `Ctrl+I` / `Ctrl+Z` / `Ctrl+E` + 上下键
+- **全局**：`F5` 重扫、`Esc` 逐层返回、`Ctrl+1~5` 切页、`Ctrl+L` 打开日志文件外部查看器
+- `Esc` 四级优先级：① 关当前浮层 / 菜单 → ② 有搜索词则清空搜索 → ③ 退出批量态 → ④ 返回软件清单主页；**busy 期间 Esc 不可关**
+- 保留 `OnPreviewKeyDown`（`:1086-1090`）的 `focusedTextBox` 预览判断，防 TextBox 吃掉 `Ctrl+A`
+- `Ctrl+L` 保持原语义「打开日志文件外部查看器」，**不与导航合并**（保护快捷键肌肉记忆）
+
+---
+
+## 8. 代码文件与实现范围
+
+### 8.1 架构底座（同时修三个结构债）
+- 组合根从 `MainWindow.xaml.cs:96-105` 迁到 `App.xaml.cs:115` 的 `AppServices`
+- `IMainShell.cs:42` 拆为 `IAppShell` / `INavigationService` / `IDialogService`
+- 行从 `PackageRowControl.Bind(Package,bool)` 改为可绑定 `PackageRowModel`
+
+### 8.2 逐文件动作表
+
+| 动作 | 文件 |
+|---|---|
+| **修改** | `App.xaml:17`（主题字典锚点）、`App.xaml.cs:115`（组合根）、`.csproj`（Page/Compile 项）、`MainWindow.xaml(.cs)`（抽壳，迁列表 / 导出逻辑）、`MainWindow.V3.cs`（迁分段器 / 选择条 / Undo / Toast）、`ListPresenter.cs:148`（加 `BuildRows` 兼容 SelfTest）、`ThemeLookup.cs:124`（画刷现取）、`MainViewModel.cs:1686`（瘦身 + `BuildRowModels`，保持无 `System.Windows*`）、`Theme/Tokens.xaml` / `Theme/Styles.xaml`（令牌映射；`Styles.xaml:762` **保留**）、`Models/ExportResult.cs`（新增四态枚举与五字段）、`Services/ExportProfiles.cs`（拆 `BuildPayload()` 纯函数 + `WriteAll()` 薄 wrapper） |
+| **新增** | `Views/Shell/`：`AppServices.cs`、`NavigationService.cs`、`ThemeService.cs`；`Views/Pages/`：`PackagesPage` / `ExportPage` / `AboutPage` / `WingetGuidePage`（含 `.xaml.cs`）；`ViewModels/`：`PackageRowModel`、`GroupHeaderModel`、`ExportViewModel`、`INavigationService`、`IThemeService`、`IBusyGate`、`IUndoService`；`Models/NavigationRequest.cs`；`Services/ExportCoordinator.cs`（迁 `ExportDialog.cs:259-409` 落盘编排，WPF-free）；`Theme/Tokens.Dark.xaml`；**`RuntimeCache.Clear()`（补缓存清理 API）** |
+| **重写** | `PackageRowControl`、`GroupHeaderControl`、`StickyGroupHeader`（绑 Model；吸顶头独立常驻不回收） |
+| **降为薄壳 / 删** | 三 Dialog 降薄壳稳定后删；`GroupSectionControl`（扁平化后无嵌套容器） |
+| **零改动** | `Models/*`（`ExportResult` 除外）、`Core/*`、其余 `Services/*`——数据契约与三产物字节规则不动 |
+
+### 8.3 关键陷阱（必须遵守）
+> `SelfTest.csproj` 用 `ViewModels\**` / `Services\**` / `Models\**` / `Core\**` 通配链接源码。**任何含 `System.Windows` 的新类放进这四个目录，都会让控制台自测编译失败。**
+> 因此：`ThemeService` / `NavigationService` 的 **WPF 实现必须放 `Views/Shell/`**，接口放 `ViewModels/`；`ExportCoordinator` 保持 WPF-free。
+
+---
+
+## 9. 分阶段路线（每阶段可独立验收 / 回滚）
+
+统一自保：`qa_verify` 维持 `0/0/2`、SelfTest 源码级编译通过、单阶段原子提交、C# 7.3 语法守门。
+
+| 阶段 | 产出 | 回滚点 |
+|---|---|---|
+| **S0** 纯逻辑底座 | 只加接口 / RowModel / Coordinator + 扩测试，不动旧行为 | 删新增文件 |
+| **S1** 组合根迁移 | `AppServices` 上线，MainWindow 留旧 ctor 委派 | 恢复 `App.xaml.cs:115` |
+| **S2** 行可绑定化（**不虚拟化**） | `PackagesPage` 用 ItemsControl 绑定，截图逐像素等价 | 切回 `SectionsHost` |
+| **S3** 虚拟化 + 常驻吸顶头 | 开关默认关，800 行不卡后开启 | 关开关回 S2 |
+| **S4** 导航页面化 | 5 目的地上线，Dialog 留薄壳；Esc / 互斥 / Ctrl+E 全回归 | 薄壳切回 `ShowDialog` |
+| **S5** 主题 + 响应式收尾 | Dark 字典 + 设置重启生效 + LayoutState + 文档 | 设置空操作 + 删 Dark 字典 |
+
+**首期 S0–S2 做到业务流程零回归**；S3–S5 为增量能力。
+
+---
+
+## 10. 验证策略
+
+- **SelfTest（本机唯一可编译验证）**：新增导航栈 push/pop/参数传递、RowModel 投影与 `VisibilityQuery`/`SearchQuery` 一致性、导出前置 `CanExport=false`、`IBusyGate` 锁状态、`IUndoService` 单快照跨页、`ExportCoordinator` 原子写回滚（临时目录，复用 `CaseAtomicText/CaseAtomicJson/CaseAtomicFileLockedTarget` 先例）、Token 键集合相等；守门用例 `CaseSettingsStore` / `CaseSelectionTruthy` / `CaseRuntimeCacheTtl` / `CaseBuildManifest` 必须全绿。
+- **qa_verify 扩 6 项**：Binding Path 与 VM 属性/DP 一致、DP 注册与 XAML 用法匹配、资源键策略、**Q3 改为 Light/Dark 令牌键集合相等（COLORS-PARITY）**、架构纪律（`ViewModels/**` 出现 `System.Windows*` 即 MAJOR、`MainWindow` ctor 直接 new 服务即 MAJOR）、`x:Class`↔csproj 一一对应、新 Page 事件处理器存在性。
+- **真机手工清单（有编译器时）12 项**：首扫 / 取消、0/1/N 勾选导出、三态切换、`id:` / `name:`、分组折叠 + 吸顶、全套快捷键、960 窄窗、DPI 125%/150%、导出中重复点击、深浅切换、关闭时扫描中、第二实例唤起。
+
+---
+
+## 11. 不做的取舍
+
+**首期不做**：
+1. **行虚拟化**——v3 §14.2 就地折叠已把整表重建 267ms 降到 4.5ms，主要卡顿已解；虚拟化与吸顶 / 折叠 / 选择条留白 / 焦点索引全面耦合，故推到 S3 且默认关。若做须守 4 条硬规范：吸顶头常驻不回收、选择条 64px 留白仍生效、折叠就地改 Visibility、焦点用稳定 `Package.Key`。
+2. **运行时实时换肤**（见 §0 事实纠正 1）。
+3. **MVVM 框架 / 图标库**（零 NuGet 硬约束）。
+4. **多步撤销栈**（保留单快照）。
+5. **列定制、<960 底部导航**（三期）。
+
+---
+
+## 12. 终裁记录（设计收敛的三处冲突点）
+
+| 冲突 | 终裁 |
+|---|---|
+| 左侧导航 vs v3 §2 否决 | **保留 5 目的地**。本次需求「重新规划信息架构与导航方式」覆盖历史取舍；导航只切任务、不把软件 / 运行库做成导航项；窄窗折叠回应宽度担忧 |
+| `Ctrl+L` 语义 | **保持全局「打开日志文件外部查看器」**，不改语义、不与导航合并（保护肌肉记忆）。中途「导航到设置页聚焦日志」的版本作废 |
+| `Esc` 优先级 | 四级：关覆盖层 → 清搜索词 → 退出批量态 → 返回主页；busy 期间不可关。中途「有词清词 / 无词关页」的两级版本作废 |
+
+**导出事务双层边界（终裁）**：
+- **内容生成失败**（如文件名 GBK 编不进）→ 沿用现网策略（`RestoreScriptMissing` + `Warnings`），**不回滚、不进新状态**（`CaseRestoreScriptMissing:1699` 守住这条已实装规则，核心流程零回归）。
+- **仅落盘事务**（prepare→commit→rollback）→ 走四态契约 `Succeeded / StagingFailed / CommitFailedRolledBack / RollbackFailed`。回滚语义精确为「恢复到导出前状态」：原本存在 → 写回原字节；原本不存在 → 删除新建文件；未提交 → 只清 `<target>.<guid>.tmp`；混合逐目标处理。写回 / 删除后**回读校验**通过才算 `RolledBack`，否则升级为 `RollbackFailed`（最高严重级）。
+- 三产物先全部写 `.tmp`（`Core/AtomicFile.cs:28/79/123`），再逐个 `Replace`（`:134`）；`ExportCoordinator` 编排多文件事务（AtomicFile 只有单文件原子写）。
