@@ -5,7 +5,6 @@ using System.Windows.Media;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Services;
 using WingetManagerWpf.ViewModels;
-using WingetManagerWpf.Views.Shell;
 
 namespace WingetManagerWpf.Views.Pages
 {
@@ -17,9 +16,6 @@ namespace WingetManagerWpf.Views.Pages
     public partial class DiagnosticsPage : UserControl
     {
         private readonly AppServices _services;
-
-        /// <summary>刷新时同步单选按钮会触发 Checked，用它挡住「回填也算用户操作」。</summary>
-        private bool _syncingTheme;
 
         /// <summary>查看 winget 修复引导。</summary>
         public event Action GuideRequested;
@@ -73,47 +69,6 @@ namespace WingetManagerWpf.Views.Pages
             CacheCountText.Text = cacheCount + " 条";
             LogPathText.Text = string.IsNullOrEmpty(snapshot.LogPath) ? "（本次运行未创建日志文件）" : snapshot.LogPath;
             LogPathText.ToolTip = snapshot.LogPath;
-
-            // 回填主题选择：显示的是**已生效**的主题，而不是设置里待生效的那个
-            _syncingTheme = true;
-            LightThemeOption.IsChecked = snapshot.Theme != AppTheme.Dark;
-            DarkThemeOption.IsChecked = snapshot.Theme == AppTheme.Dark;
-            _syncingTheme = false;
-        }
-
-        /// <summary>
-        /// 保存主题偏好。只在真的换了选择时写盘；写盘失败不弹框（设置页不该因为
-        /// 一个只读目录就打断排查），改为就地提示。
-        /// </summary>
-        private void OnThemeChanged(object sender, RoutedEventArgs e)
-        {
-            if (_syncingTheme)
-            {
-                return;
-            }
-
-            var radio = sender as RadioButton;
-            if (radio == null)
-            {
-                return;
-            }
-
-            AppTheme target = radio == DarkThemeOption ? AppTheme.Dark : AppTheme.Light;
-            string desired = ThemeService.ToSetting(target);
-
-            if (_services.Settings == null || _services.SettingsStore == null)
-            {
-                ThemeHintText.Text = "设置不可写，本次选择不会保存。";
-                return;
-            }
-
-            _services.Settings.Theme = desired;
-            _services.SettingsStore.Save(_services.Settings);
-
-            string label = target == AppTheme.Dark ? "深色" : "浅色";
-            ThemeHintText.Text = desired == ThemeService.ToSetting(ThemeService.Applied)
-                ? "当前已在使用" + label + "主题。"
-                : "已保存为" + label + "主题，重启程序后生效（本版不支持运行时热切换）。";
         }
 
         private void OnGuideClick(object sender, RoutedEventArgs e)

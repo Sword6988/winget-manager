@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Threading;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Services;
-using WingetManagerWpf.Views.Shell;
 
 namespace WingetManagerWpf
 {
@@ -118,10 +117,8 @@ namespace WingetManagerWpf
                 // 窗口只拿现成的用。建服务失败与建窗口失败同属打包/环境错误，一律记全量堆栈后退出。
                 AppServices services = AppServices.Create(cfg, _log);
 
-                // 主题必须在**第一个窗口解析 XAML 之前**定下来：换的是整套令牌字典，
-                // StaticResource 在解析那一刻就把画刷固化了，窗口建好之后再换等于白换。
-                ThemeService.Apply(ThemeService.Parse(services.Settings.Theme));
-
+                // 界面固定浅色主题：App.xaml 已默认合并 Tokens.xaml（浅色）+ Styles.xaml，
+                // 不再做启动期换字典。主题令牌经 ThemeLookup 统一访问，控件无需改动。
                 shell = new WingetManagerWpf.Views.MainWindow(services);
             }
             catch (Exception ex)

@@ -1,7 +1,7 @@
 # QA-REPORT 原始数据（由 tools/qa_verify.py 生成，请勿手工编辑）
 
 - 被测工程: .
-- 文件数: .xaml=14, .cs=71
+- 文件数: .xaml=18, .cs=77
 - 问题统计: BLOCKER=0, MAJOR=0, MINOR=2
 
 | severity | code | file:line | message |

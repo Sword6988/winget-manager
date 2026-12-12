@@ -66,10 +66,6 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="Theme\Tokens.Dark.xaml">
-      <Generator>MSBuild:Compile</Generator>
-      <SubType>Designer</SubType>
-    </Page>
     <Page Include="Theme\Styles.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -193,11 +189,10 @@
     <Compile Include="ViewModels\IBusyGate.cs" />
     <Compile Include="ViewModels\IAppShell.cs" />
     <Compile Include="ViewModels\INavigationService.cs" />
-    <Compile Include="ViewModels\IThemeService.cs" />
+    <Compile Include="ViewModels\LayoutState.cs" />
     <Compile Include="ViewModels\IUndoService.cs" />
     <Compile Include="ViewModels\LogEntry.cs" />
     <Compile Include="ViewModels\MainViewModel.cs" />
-    <Compile Include="ViewModels\LayoutState.cs" />
     <Compile Include="ViewModels\ObservableObject.cs" />
     <Compile Include="ViewModels\PackageRowModel.cs" />
     <Compile Include="ViewModels\RelayCommand.cs" />
@@ -206,7 +201,6 @@
     <Compile Include="ViewModels\VisibilityQuery.cs" />
     <Compile Include="Views\ListPresenter.cs" />
     <Compile Include="Views\MainWindow.V3.cs" />
-    <Compile Include="Views\Shell\ThemeService.cs" />
     <Compile Include="Views\Shell\NavRail.xaml.cs">
       <DependentUpon>NavRail.xaml</DependentUpon>
     </Compile>

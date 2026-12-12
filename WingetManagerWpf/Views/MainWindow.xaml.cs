@@ -18,7 +18,6 @@ using WingetManagerWpf.Models;
 using WingetManagerWpf.Services;
 using WingetManagerWpf.ViewModels;
 using WingetManagerWpf.Views.Pages;
-using WingetManagerWpf.Views.Shell;
 
 namespace WingetManagerWpf.Views
 {
@@ -371,7 +370,6 @@ namespace WingetManagerWpf.Views
             snapshot.StatusText = _vm.StatusText;
             snapshot.SubTitle = _vm.SubTitle;
             snapshot.IsScanning = _vm.State == ViewState.Scanning;
-            snapshot.Theme = ThemeService.Applied;
             return snapshot;
         }
 

@@ -158,6 +158,8 @@
 | **新增** | `Views/Shell/`：`AppServices.cs`、`NavigationService.cs`、`ThemeService.cs`；`Views/Pages/`：`PackagesPage` / `ExportPage` / `AboutPage` / `WingetGuidePage`（含 `.xaml.cs`）；`ViewModels/`：`PackageRowModel`、`GroupHeaderModel`、`ExportViewModel`、`INavigationService`、`IThemeService`、`IBusyGate`、`IUndoService`；`Models/NavigationRequest.cs`；`Services/ExportCoordinator.cs`（迁 `ExportDialog.cs:259-409` 落盘编排，WPF-free）；`Theme/Tokens.Dark.xaml`；**`RuntimeCache.Clear()`（补缓存清理 API）** |
 | **重写** | `PackageRowControl`、`GroupHeaderControl`、`StickyGroupHeader`（绑 Model；吸顶头独立常驻不回收） |
 | **降为薄壳 / 删** | 三 Dialog 降薄壳稳定后删；`GroupSectionControl`（扁平化后无嵌套容器） |
+
+> 注：上表 `ThemeService.cs` / `IThemeService.cs` / `Theme/Tokens.Dark.xaml` 为 S0–S5 阶段规划的新增件；**后续按产品决策移除主题切换，界面固定浅色，详见 §16**。
 | **零改动** | `Models/*`（`ExportResult` 除外）、`Core/*`、其余 `Services/*`——数据契约与三产物字节规则不动 |
 
 ### 8.3 关键陷阱（必须遵守）
@@ -177,7 +179,7 @@
 | **S2** 行可绑定化（**不虚拟化**） | 行/组头由可绑定模型驱动，截图逐像素等价 | 控件 `RowModel`/`HeaderModel` 绑定退回 `Bind()` | ✅ 完成（见 §15，采用就地绑定，不搬文件） |
 | **S3** 虚拟化 + 常驻吸顶头 | 开关默认关，800 行不卡后开启 | 关开关回 S2 | ⏸ 首期不做（§11） |
 | **S4** 导航页面化 | 5 目的地上线，Dialog 留薄壳；Esc / 互斥 / Ctrl+E 全回归 | 薄壳切回 `ShowDialog` | ✅ 完成 `b8f80a1` |
-| **S5** 主题 + 响应式收尾 | Dark 字典 + 设置重启生效 + LayoutState + 文档 | 设置空操作 + 删 Dark 字典 | ✅ 完成 |
+| **S5** 主题 + 响应式收尾 | ~~Dark 字典 + 设置重启生效~~ → **固定浅色**（主题切换于 §16 移除）+ LayoutState + 文档 | 恢复 Dark 字典与 ThemeService | ✅ 完成（切换已按需求移除） |
 
 **首期 S0–S2 做到业务流程零回归**；S3–S5 为增量能力。
 
@@ -186,8 +188,8 @@
 ## 10. 验证策略
 
 - **SelfTest（本机唯一可编译验证）**：新增导航栈 push/pop/参数传递、RowModel 投影与 `VisibilityQuery`/`SearchQuery` 一致性、导出前置 `CanExport=false`、`IBusyGate` 锁状态、`IUndoService` 单快照跨页、`ExportCoordinator` 原子写回滚（临时目录，复用 `CaseAtomicText/CaseAtomicJson/CaseAtomicFileLockedTarget` 先例）、Token 键集合相等；守门用例 `CaseSettingsStore` / `CaseSelectionTruthy` / `CaseRuntimeCacheTtl` / `CaseBuildManifest` 必须全绿。
-- **qa_verify 扩 6 项**：Binding Path 与 VM 属性/DP 一致、DP 注册与 XAML 用法匹配、资源键策略、**Q3 改为 Light/Dark 令牌键集合相等（COLORS-PARITY）**、架构纪律（`ViewModels/**` 出现 `System.Windows*` 即 MAJOR、`MainWindow` ctor 直接 new 服务即 MAJOR）、`x:Class`↔csproj 一一对应、新 Page 事件处理器存在性。
-- **真机手工清单（有编译器时）12 项**：首扫 / 取消、0/1/N 勾选导出、三态切换、`id:` / `name:`、分组折叠 + 吸顶、全套快捷键、960 窄窗、DPI 125%/150%、导出中重复点击、深浅切换、关闭时扫描中、第二实例唤起。
+- **qa_verify 扩 6 项**：Binding Path 与 VM 属性/DP 一致、DP 注册与 XAML 用法匹配、资源键策略、~~**Q3 改为 Light/Dark 令牌键集合相等（COLORS-PARITY）**~~（§16 移除主题切换后该检查已删）、架构纪律（`ViewModels/**` 出现 `System.Windows*` 即 MAJOR、`MainWindow` ctor 直接 new 服务即 MAJOR）、`x:Class`↔csproj 一一对应、新 Page 事件处理器存在性。
+- **真机手工清单（有编译器时）11 项**：首扫 / 取消、0/1/N 勾选导出、三态切换、`id:` / `name:`、分组折叠 + 吸顶、全套快捷键、960 窄窗、DPI 125%/150%、导出中重复点击、关闭时扫描中、第二实例唤起。
 
 ---
 
@@ -345,3 +347,43 @@ S2 的设计意图是「行从 `PackageRowControl.Bind(Package,bool)` 的命令�
 - **`PackagesPage` 文件搬迁**：无视觉收益、纯机械，且当前「就地宿主 + Visibility 切换」
   已实现同样的导航语义与状态保留；不在本次范围。
 
+
+---
+
+## 16. 固定浅色：移除深浅主题切换（2026-12-12）
+
+### 16.1 需求与取舍
+
+S5 曾实现「启动期选浅/深字典 + 设置页重启生效」。产品侧决定**不需要主题切换，界面固定浅色**。
+因此把整套「切换机制」移除，只保留浅色令牌与其访问层：
+
+| 移除 | 保留 |
+|---|---|
+| `Theme/Tokens.Dark.xaml`（深色令牌字典） | `Theme/Tokens.xaml`（浅色令牌，唯一令牌源） |
+| `Views/Shell/ThemeService.cs`（启动期换 `MergedDictionaries`） | `Theme/Styles.xaml`（样式，`StaticResource` 直接吃浅色令牌） |
+| `ViewModels/IThemeService.cs`（`AppTheme` 枚举 + 接口） | `Controls/ThemeLookup.cs`（令牌访问层，全仓控件经此取画刷/字号/圆角） |
+| 诊断页「外观」卡片（浅/深单选 + 重启提示） | `App.xaml` 默认合并 `Tokens.xaml` + `Styles.xaml`（本就是浅色） |
+| `AppSettings.Theme` / `SettingsStore` 的 `appearance.theme` 读写 / `ShellSnapshot.Theme` | — |
+| `qa_verify.py` 的 `THEME-PARITY`（浅/深键集合相等） | — |
+
+### 16.2 为什么 `ThemeLookup` 必须留
+
+`ThemeLookup` 不是"切换器"，是"令牌查询器"——所有自绘控件（`CheckBoxEx` / `StatCard` /
+`CountPill` / `PackageRowControl` …）都通过它按 key 从 `Application.Resources` 取画刷。
+它天然只认当前装载的那一套令牌，所以固定浅色后行为完全不变，**无需改一行控件代码**。
+
+### 16.3 迁移兼容
+
+- 老 `settings.json` 里残留的 `appearance` 段被**忽略**：`SettingsStore.Load` 不再读取，
+  `Save` 也不再写出。文件里多一个未知键不影响解析（`JsonValue` 按需取值）。
+- 不再有"重启后才生效"的中间态：启动即浅色，不存在半新半旧的混色风险。
+
+### 16.4 验证
+
+| 项 | 结果 |
+|---|---|
+| 编译（pack-sdk 旁路工程） | 0 error / 0 warning |
+| SelfTest | 637 / 637（主题相关用例本就不在自测内，计数不变） |
+| qa_verify | BLOCKER=0 / MAJOR=0 / MINOR=2（与基线一致；`FILE` 数 19→18 xaml、79→77 cs） |
+| 残留引用扫描 | `AppTheme` / `IThemeService` / `ThemeService` / `Tokens.Dark` / `appearance` 全仓 0 命中 |
+| 单文件产物 | `dist\WingetManager.exe`，零依赖，浅色渲染 |

@@ -200,42 +200,6 @@
                 </Grid>
             </Border>
 
-            <!-- 外观：主题是启动期决定的，所以这里只能「保存 + 提醒重启」 -->
-            <Border Margin="0,10,0,0" Padding="14,12"
-                    Background="{StaticResource Brush.Card}"
-                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
-                    CornerRadius="{StaticResource Corner.Card}">
-                <StackPanel>
-                    <TextBlock FontSize="{StaticResource FontSize.Body}"
-                               FontWeight="SemiBold"
-                               Foreground="{StaticResource Brush.Text}"
-                               Text="外观" />
-                    <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
-                        <RadioButton x:Name="LightThemeOption"
-                                     GroupName="Theme"
-                                     VerticalAlignment="Center"
-                                     FontSize="{StaticResource FontSize.Small}"
-                                     Foreground="{StaticResource Brush.Text}"
-                                     Content="浅色"
-                                     Checked="OnThemeChanged" />
-                        <RadioButton x:Name="DarkThemeOption"
-                                     Margin="18,0,0,0"
-                                     GroupName="Theme"
-                                     VerticalAlignment="Center"
-                                     FontSize="{StaticResource FontSize.Small}"
-                                     Foreground="{StaticResource Brush.Text}"
-                                     Content="深色"
-                                     Checked="OnThemeChanged" />
-                    </StackPanel>
-                    <TextBlock x:Name="ThemeHintText"
-                               Margin="0,6,0,0"
-                               TextWrapping="Wrap"
-                               FontSize="{StaticResource FontSize.Micro}"
-                               Foreground="{StaticResource Brush.Muted2}"
-                               Text="切换后需重启程序生效。" />
-                </StackPanel>
-            </Border>
-
             <!-- 快捷键提示：与「帮助关于」的完整表呼应，这里只放排查时最常用的两个 -->
             <Border Margin="0,14,0,0" Padding="14,12"
                     Background="{StaticResource Brush.Band}"

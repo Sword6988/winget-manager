@@ -124,32 +124,7 @@ namespace WingetManagerWpf.Core
                 }
             }
 
-            // 外观：老版本的 settings.json 里没有这一段，读不到就保持默认（浅色）
-            JsonValue appearance = root.Get("appearance");
-            if (appearance != null && appearance.IsObject)
-            {
-                string theme;
-                if (appearance.Get("theme") != null && appearance.Get("theme").TryGetString(out theme))
-                {
-                    settings.Theme = NormalizeTheme(theme);
-                }
-            }
-
             return settings;
-        }
-
-        /// <summary>
-        /// 主题值归一：只认 "Light" / "Dark"，其余（含 null、旧值、手改错）一律回落到默认浅色。
-        /// 不能抛异常——配置文件读坏不该让程序起不来。
-        /// </summary>
-        private static string NormalizeTheme(string value)
-        {
-            if (string.Equals(value, "Dark", System.StringComparison.OrdinalIgnoreCase))
-            {
-                return "Dark";
-            }
-
-            return string.Empty;
         }
 
         /// <summary>保存设置（原子写；失败只记日志，绝不影响关闭流程）。</summary>
@@ -182,10 +157,6 @@ namespace WingetManagerWpf.Core
             JsonValue export = JsonValue.NewObject();
             export.Set("path", JsonValue.From(settings.ExportPath ?? string.Empty));
             root.Set("export", export);
-
-            JsonValue appearance = JsonValue.NewObject();
-            appearance.Set("theme", JsonValue.From(NormalizeTheme(settings.Theme)));
-            root.Set("appearance", appearance);
 
             try
             {
