@@ -17,6 +17,7 @@ using WingetManagerWpf.Core;
 using WingetManagerWpf.Models;
 using WingetManagerWpf.Services;
 using WingetManagerWpf.ViewModels;
+using WingetManagerWpf.Views.Pages;
 
 namespace WingetManagerWpf.Views
 {
@@ -89,6 +90,26 @@ namespace WingetManagerWpf.Views
         private bool _firstScanStarted;
         private DateTime _scanStartedUtc;
 
+        // ── 导航（v7：5 个任务目的地） ──
+        /// <summary>导航栈：记录来路，Esc 逐层返回。</summary>
+        private readonly NavigationStack _nav = new NavigationStack();
+
+        /// <summary>应用级忙闸门：导出事务期间锁导航、禁 Esc，避免切换页面丢掉弹窗上下文。</summary>
+        private readonly BusyGate _busy = new BusyGate();
+
+        private NavigationDestination _destination = NavigationDestination.Packages;
+
+        private OverviewPage _overviewPage;
+        private ExportPage _exportPage;
+        private DiagnosticsPage _diagnosticsPage;
+        private AboutPage _aboutPage;
+
+        /// <summary>「更多」菜单：留着引用是为了 Esc 能先关它（①关浮层的最高优先）。</summary>
+        private ContextMenu _moreMenu;
+
+        /// <summary>默认导出路径只算一次：<see cref="AppPaths.DefaultExportPath"/> 会建目录。</summary>
+        private string _exportPathCache;
+
         /// <summary>
         /// 兼容入口：把「自己建一套服务」的老行为保留下来（旧调用点、手工调试都能用），
         /// 内部直接把活交给 <see cref="AppServices"/>，不再重复一遍依赖顺序。
@@ -155,6 +176,7 @@ namespace WingetManagerWpf.Views
             ApplyStaticText();
             BuildSegments();
             WireEvents();
+            InitShell();
             RestoreWindowGeometry();
 
             Loaded += OnLoaded;
@@ -163,6 +185,268 @@ namespace WingetManagerWpf.Views
             PreviewKeyDown += OnPreviewKeyDown;
 
             RefreshAll();
+        }
+
+        // ══════════════════════════ 导航（v7） ══════════════════════════
+
+        /// <summary>
+        /// 建立五个目的地。清单页就是窗口本身的内容区（不搬家），
+        /// 其余四个是 <see cref="PagesHost"/> 里按需切换的 UserControl。
+        /// <para>
+        /// 页面只通过事件向外说「用户想干什么」，不持有 ViewModel：
+        /// 依赖方向永远是 外壳 → 页面，页面 → 事件。
+        /// </para>
+        /// </summary>
+        private void InitShell()
+        {
+            _overviewPage = new OverviewPage();
+            _overviewPage.ScanRequested += TriggerScan;
+            _overviewPage.GoPackagesRequested += delegate { NavigateTo(NavigationDestination.Packages); };
+            _overviewPage.GoExportRequested += delegate { NavigateTo(NavigationDestination.Export); };
+            _overviewPage.GuideRequested += delegate { ShowWingetGuide(_config.WingetError); };
+
+            _exportPage = new ExportPage();
+            _exportPage.ExportRequested += OpenExportDialog;
+            _exportPage.GoSelectRequested += delegate { NavigateTo(NavigationDestination.Packages); };
+            _exportPage.OpenExportDirRequested += delegate { OpenFolder(AppPaths.ExportDir, "导出目录"); };
+
+            _diagnosticsPage = new DiagnosticsPage(Services);
+            _diagnosticsPage.GuideRequested += delegate { ShowWingetGuide(_config.WingetError); };
+            _diagnosticsPage.OpenDataDirRequested += OpenDataDir;
+            _diagnosticsPage.OpenLogRequested += OpenLogFile;
+            _diagnosticsPage.CopyDiagnosticsRequested += CopyDiagnostics;
+            _diagnosticsPage.CacheCleared += delegate { Flash("已清理元数据缓存，下次扫描会重新判定"); };
+
+            _aboutPage = new AboutPage();
+            _aboutPage.CopyDiagnosticsRequested += CopyDiagnostics;
+            _aboutPage.OpenLogRequested += OpenLogFile;
+
+            Nav.DestinationSelected += NavigateTo;
+            _busy.Changed += OnBusyChanged;
+
+            // 起始态：清单页。不 push，避免用户第一次按 Esc 就「返回」到一个空来路
+            ApplyDestination(NavigationDestination.Packages, false);
+        }
+
+        /// <summary>导航到某个目的地（用户点击 / 快捷键 / 页面内跳转都走这里）。</summary>
+        private void NavigateTo(NavigationDestination destination)
+        {
+            ApplyDestination(destination, true);
+        }
+
+        private void ApplyDestination(NavigationDestination destination, bool push)
+        {
+            // 忙碌中拒绝切换：导出对话框是模态的，切页会让用户以为「导出还在后台跑」
+            if (_busy.IsBusy && destination != _destination)
+            {
+                Flash("正在导出，完成后再切换页面");
+                Nav.SyncTo(_destination);
+                return;
+            }
+
+            if (push && destination != _destination)
+            {
+                _nav.Navigate(new NavigationRequest(destination));
+            }
+
+            _destination = destination;
+
+            bool packages = destination == NavigationDestination.Packages;
+            CommandBar.Visibility = packages ? Visibility.Visible : Visibility.Collapsed;
+            ListSession.Visibility = packages ? Visibility.Visible : Visibility.Collapsed;
+            PagesHost.Visibility = packages ? Visibility.Collapsed : Visibility.Visible;
+
+            if (!packages)
+            {
+                PagesHost.Content = PageFor(destination);
+                RefreshPage(destination);
+            }
+
+            Nav.SyncTo(destination);
+
+            // 切走后吸顶头的位置表失效：回到清单页时不能沿用旧坐标
+            _stickyDirty = true;
+        }
+
+        private object PageFor(NavigationDestination destination)
+        {
+            switch (destination)
+            {
+                case NavigationDestination.Overview:
+                    return _overviewPage;
+                case NavigationDestination.Export:
+                    return _exportPage;
+                case NavigationDestination.Diagnostics:
+                    return _diagnosticsPage;
+                case NavigationDestination.About:
+                    return _aboutPage;
+                default:
+                    return _overviewPage;
+            }
+        }
+
+        /// <summary>按当前快照刷新某一页。四个页面都只吃这一份数据。</summary>
+        private void RefreshPage(NavigationDestination destination)
+        {
+            ShellSnapshot snapshot = BuildSnapshot();
+
+            switch (destination)
+            {
+                case NavigationDestination.Overview:
+                    if (_overviewPage != null)
+                    {
+                        _overviewPage.Update(snapshot);
+                    }
+
+                    break;
+                case NavigationDestination.Export:
+                    if (_exportPage != null)
+                    {
+                        _exportPage.Update(snapshot);
+                    }
+
+                    break;
+                case NavigationDestination.Diagnostics:
+                    if (_diagnosticsPage != null)
+                    {
+                        _diagnosticsPage.Update(snapshot);
+                    }
+
+                    break;
+                case NavigationDestination.About:
+                    if (_aboutPage != null)
+                    {
+                        _aboutPage.Refresh();
+                    }
+
+                    break;
+            }
+        }
+
+        /// <summary>当前可见页跟着数据变（扫描中 / 勾选变化 / winget 状态变化）。</summary>
+        private void RefreshActivePage()
+        {
+            if (_destination == NavigationDestination.Packages || PagesHost.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            RefreshPage(_destination);
+        }
+
+        private ShellSnapshot BuildSnapshot()
+        {
+            if (_exportPathCache == null)
+            {
+                try
+                {
+                    _exportPathCache = AppPaths.DefaultExportPath();
+                }
+                catch (Exception)
+                {
+                    // 导出目录建不出来不该拦住页面渲染：退化成「未指定」
+                    _exportPathCache = string.Empty;
+                }
+            }
+
+            var snapshot = new ShellSnapshot();
+            snapshot.TotalCount = _vm.TotalCount;
+            snapshot.ReinstallableCount = _vm.ReinstallableCount;
+            snapshot.SoftwareCount = _vm.SoftwareCount;
+            snapshot.DependencyCount = _vm.DependencyCount;
+            snapshot.UnsupportedCount = _vm.UnsupportedCount;
+            snapshot.SelectedCount = _vm.SelectedCount;
+            snapshot.CacheCount = _cache != null ? _cache.Count : 0;
+            snapshot.WingetVersion = _vm.WingetVersion;
+            snapshot.WingetExe = _config.WingetExe;
+            snapshot.WingetError = _config.WingetError;
+            snapshot.DataDir = AppPaths.DataDir;
+            snapshot.ExportDir = AppPaths.ExportDir;
+            snapshot.ExportPath = _exportPathCache;
+            snapshot.LogPath = _log != null ? _log.FilePath : null;
+            snapshot.StatusText = _vm.StatusText;
+            snapshot.SubTitle = _vm.SubTitle;
+            snapshot.IsScanning = _vm.State == ViewState.Scanning;
+            return snapshot;
+        }
+
+        private void TriggerScan()
+        {
+            if (_vm.State == ViewState.Scanning)
+            {
+                Flash(Strings.FlashScanningBusy);
+                return;
+            }
+
+            _vm.ExecuteScanOrCancel();
+        }
+
+        /// <summary>导出期间锁导航（并让状态文案说明原因）。</summary>
+        private void OnBusyChanged(object sender, EventArgs e)
+        {
+            Nav.SetLocked(_busy.IsBusy);
+            Nav.SetBusyHint(_busy.IsBusy);
+        }
+
+        /// <summary>复制诊断信息（与「关于」里的那段同源，路径已脱敏）。</summary>
+        private void CopyDiagnostics()
+        {
+            CopyToClipboard(BuildDiagnosticText());
+            Flash("已复制诊断信息，可直接贴给别人排查");
+        }
+
+        /// <summary>用资源管理器打开任意目录（数据目录与导出目录共用）。</summary>
+        private void OpenFolder(string path, string label)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                Flash("路径为空，无法打开");
+                return;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(path);
+
+                var startInfo = new System.Diagnostics.ProcessStartInfo();
+                startInfo.FileName = SystemTools.Explorer;
+                startInfo.Arguments = "\"" + path + "\"";
+                startInfo.UseShellExecute = true;
+                System.Diagnostics.Process.Start(startInfo);
+            }
+            catch (Exception ex)
+            {
+                if (_log != null)
+                {
+                    _log.Warn("打开" + label + "失败：" + ex.Message);
+                }
+
+                Flash("打开" + label + "失败：" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Esc 的第一优先级：关掉当前浮层（行右键菜单 / 更多菜单）。返回是否关掉了什么。
+        /// <para>
+        /// 必须先关浮层再谈清搜索：「有菜单开着时按 Esc」在用户心里就是「关掉这个菜单」，
+        /// 顺手把搜索词也清了会让人莫名其妙。
+        /// </para>
+        /// </summary>
+        private bool CloseOpenOverlay()
+        {
+            if (_rowMenu != null && _rowMenu.IsOpen)
+            {
+                _rowMenu.IsOpen = false;
+                return true;
+            }
+
+            if (_moreMenu != null && _moreMenu.IsOpen)
+            {
+                _moreMenu.IsOpen = false;
+                return true;
+            }
+
+            return false;
         }
 
         // ══════════════════════════ 初始化 ══════════════════════════
@@ -206,7 +490,7 @@ namespace WingetManagerWpf.Views
             SearchBox.TextChanged += OnSearchTextChanged;
             ClearSearchButton.Click += OnClearSearchClick;
 
-            AboutButton.Click += delegate { ShowAbout(); };
+            AboutButton.Click += delegate { NavigateTo(NavigationDestination.About); };
             MinimizeButton.Click += delegate { WindowState = WindowState.Minimized; };
             MaximizeButton.Click += delegate { ToggleMaximize(); };
             CloseWindowButton.Click += delegate { Close(); };
@@ -381,6 +665,10 @@ namespace WingetManagerWpf.Views
             UpdateSectionHeaders();
             UpdateEmptyPanel();
             UpdateSkeleton();
+
+            // 计数 / 扫描态 / winget 状态变化时，正在看的那个目的地页面也要跟着变
+            // （例如导出中：导出页的按钮要禁用；扫描完：概览的四个数字要更新）
+            RefreshActivePage();
         }
 
         private void UpdateSectionHeaders()
@@ -1092,6 +1380,9 @@ namespace WingetManagerWpf.Views
             {
                 _narrow = narrow;
 
+                // 导航栏同步收窄：窄窗把 184 压到 60，省下的 124px 全给列表
+                Nav.SetCompact(narrow);
+
                 // 只改可见性，不重建行：重建会丢掉当前的滚动位置与键盘焦点
                 for (int i = 0; i < _flatRows.Count; i++)
                 {
@@ -1113,8 +1404,25 @@ namespace WingetManagerWpf.Views
             bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
             var focusedTextBox = Keyboard.FocusedElement as TextBox;
 
+            // 清单页专属的快捷键只在清单页生效：在导出页按 Ctrl+A 不该去勾选看不见的行
+            bool onPackages = _destination == NavigationDestination.Packages;
+
+            // Ctrl 1~5：五个目的地直达。用 D1..D5 而不是 NumPad，笔记本上更常按得到
+            if (ctrl && e.Key >= Key.D1 && e.Key <= Key.D5)
+            {
+                NavigateTo((NavigationDestination)(e.Key - Key.D1));
+                e.Handled = true;
+                return;
+            }
+
             if (ctrl && e.Key == Key.F)
             {
+                // 搜索框在清单页：先切回去再聚焦，否则焦点落在一个折叠容器里
+                if (!onPackages)
+                {
+                    NavigateTo(NavigationDestination.Packages);
+                }
+
                 FocusSearch();
                 e.Handled = true;
                 return;
@@ -1124,6 +1432,11 @@ namespace WingetManagerWpf.Views
             {
                 // 与选择条「清空」、⋯ 菜单「全不选」共用一份实现（ClearAllSelection）：
                 // 撤销快照、空勾选提示、作用域都必须一样，否则同名的三个入口会给出三种结果
+                if (!onPackages)
+                {
+                    return;
+                }
+
                 ClearAllSelection();
                 e.Handled = true;
                 return;
@@ -1132,7 +1445,7 @@ namespace WingetManagerWpf.Views
             if (ctrl && e.Key == Key.A)
             {
                 // 焦点在搜索框里时 Ctrl+A 是「全选文本」，不能抢
-                if (focusedTextBox == null)
+                if (focusedTextBox == null && onPackages)
                 {
                     // 同上：与 ⋯ 菜单「勾选当前视图全部」共用 SelectAllVisible
                     SelectAllVisible();
@@ -1144,6 +1457,11 @@ namespace WingetManagerWpf.Views
 
             if (ctrl && e.Key == Key.I)
             {
+                if (!onPackages)
+                {
+                    return;
+                }
+
                 // 同上：与选择条「反选」共用 InvertVisible
                 InvertVisible();
                 e.Handled = true;
@@ -1160,6 +1478,11 @@ namespace WingetManagerWpf.Views
             // 撤销必须有键盘通路：Toast 只活 5 秒，只用鼠标点等于对键盘用户没有撤销
             if (ctrl && e.Key == Key.Z)
             {
+                if (!onPackages)
+                {
+                    return;
+                }
+
                 UndoLastSelectionChange();
                 e.Handled = true;
                 return;
@@ -1174,33 +1497,20 @@ namespace WingetManagerWpf.Views
 
             if (e.Key == Key.F5)
             {
-                if (_vm.State == ViewState.Scanning)
-                {
-                    Flash(Strings.FlashScanningBusy);
-                }
-                else
-                {
-                    _vm.ExecuteScanOrCancel();
-                }
-
+                TriggerScan();
                 e.Handled = true;
                 return;
             }
 
             if (e.Key == Key.Escape)
             {
-                if ((SearchBox.Text ?? string.Empty).Length > 0)
-                {
-                    SearchBox.Clear();
-                    _vm.SearchText = string.Empty;
-                    e.Handled = true;
-                }
-
+                HandleEscape(onPackages);
+                e.Handled = true;
                 return;
             }
 
             // 行内方向键：在行之间移动焦点，而不是让 ScrollViewer 自己滚
-            if (e.Key == Key.Down || e.Key == Key.Up)
+            if ((e.Key == Key.Down || e.Key == Key.Up) && onPackages)
             {
                 var row = Keyboard.FocusedElement as PackageRowControl;
                 if (row != null)
@@ -1208,6 +1518,55 @@ namespace WingetManagerWpf.Views
                     MoveRowFocus(row, e.Key == Key.Down ? 1 : -1);
                     e.Handled = true;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Esc 四级优先级（v7 终裁）：① 关浮层 → ② 清搜索词 → ③ 退出筛选 → ④ 回软件清单。
+        /// <para>
+        /// busy 期间一概不响应：导出对话框还开着，此时让页面动起来只会让人以为导出被打断了。
+        /// 每一级只在「真的做了事」时才吞掉按键，否则一路下落到「不做任何事」——
+        /// 乱吞键会让用户以为键盘失灵。
+        /// </para>
+        /// </summary>
+        private void HandleEscape(bool onPackages)
+        {
+            if (_busy.IsBusy)
+            {
+                return;
+            }
+
+            if (CloseOpenOverlay())
+            {
+                return;
+            }
+
+            if (onPackages && (SearchBox.Text ?? string.Empty).Length > 0)
+            {
+                SearchBox.Clear();
+                _vm.SearchText = string.Empty;
+                return;
+            }
+
+            if (onPackages && _vm.HasActiveFilters())
+            {
+                SearchBox.Clear();
+                _vm.ClearFilters();
+                SetView(PackageViewMode.All);
+                return;
+            }
+
+            if (!onPackages)
+            {
+                // 有来路就退回上一页，否则回家（清单是默认主页）
+                if (_nav.CanGoBack && _nav.GoBack())
+                {
+                    NavigationRequest previous = _nav.Current;
+                    ApplyDestination(previous == null ? NavigationDestination.Packages : previous.Destination, false);
+                    return;
+                }
+
+                NavigateTo(NavigationDestination.Packages);
             }
         }
 
@@ -1275,6 +1634,14 @@ namespace WingetManagerWpf.Views
         /// </summary>
         public void OpenExportDialog()
         {
+            // 页面化之后没有「模态」这层天然阻塞了：用忙闸门替代它。
+            // 导出期间锁导航、禁 Esc、禁重复导出 —— 与原来模态窗口的互斥语义对齐。
+            if (_busy.IsBusy)
+            {
+                Flash("正在导出，请稍候");
+                return;
+            }
+
             if (_vm.State == ViewState.Scanning)
             {
                 Flash(Strings.FlashScanningBusy);
@@ -1306,12 +1673,21 @@ namespace WingetManagerWpf.Views
             dialog.Owner = this;
             dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-            // 模态返回后再补一条底栏提示：对话框已经显示了成功页，
-            // 这里只负责把「导出完成」留在主界面上（对话框是 200ms 后才关的，flash 不会被打断）
-            bool? result = dialog.ShowDialog();
-            if (result == true && dialog.Result != null)
+            _busy.SetBusy(true);
+            try
             {
-                Flash(Strings.ExportDoneTitle(dialog.Result.PackageCount));
+                // 模态返回后再补一条底栏提示：对话框已经显示了成功页，
+                // 这里只负责把「导出完成」留在主界面上（对话框是 200ms 后才关的，flash 不会被打断）
+                bool? result = dialog.ShowDialog();
+                if (result == true && dialog.Result != null)
+                {
+                    Flash(Strings.ExportDoneTitle(dialog.Result.PackageCount));
+                }
+            }
+            finally
+            {
+                _busy.SetBusy(false);
+                RefreshActivePage();
             }
         }
 

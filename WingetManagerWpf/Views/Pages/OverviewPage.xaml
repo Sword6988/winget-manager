@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    概览页：新用户入口。
+    只回答三个问题 —— 这是什么、我现在有什么、下一步该点哪。
+    刻意不放列表：概览是「读」的页面，主作业（勾选）留给软件清单页。
+-->
+<UserControl x:Class="WingetManagerWpf.Views.Pages.OverviewPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource Brush.Bg}"
+             FontFamily="{StaticResource FontFamily.Ui}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,18,16,24" MaxWidth="880" HorizontalAlignment="Left">
+
+            <TextBlock FontSize="{StaticResource FontSize.DialogTitle}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.Text}"
+                       Text="概览" />
+
+            <TextBlock x:Name="HintText"
+                       Margin="0,6,0,0"
+                       TextWrapping="Wrap"
+                       FontSize="{StaticResource FontSize.Body}"
+                       Foreground="{StaticResource Brush.Muted}" />
+
+            <!-- winget 缺失：最靠上的红/黄卡，因为后面所有动作都依赖它 -->
+            <Border x:Name="WingetWarnCard"
+                    Margin="0,14,0,0"
+                    Padding="14,12"
+                    Visibility="Collapsed"
+                    Background="{StaticResource Brush.WarnBg}"
+                    BorderBrush="{StaticResource Brush.WarnLine}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Warn}"
+                                   Text="未检测到 winget" />
+                        <TextBlock x:Name="WingetWarnDetail"
+                                   Margin="0,3,0,0"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Small}"
+                                   Foreground="{StaticResource Brush.Muted}" />
+                    </StackPanel>
+                    <Button Grid.Column="1"
+                            Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            Content="查看修复引导"
+                            Style="{StaticResource Button.Outline}"
+                            Click="OnGuideClick" />
+                </Grid>
+            </Border>
+
+            <!-- 主 CTA -->
+            <Border Margin="0,14,0,0"
+                    Padding="16,14"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="扫描这台机器上已安装的软件" />
+                        <TextBlock x:Name="ScanStateText"
+                                   Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Small}"
+                                   Foreground="{StaticResource Brush.Muted}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ScanButton"
+                                Padding="16,0"
+                                Content="立即扫描"
+                                Style="{StaticResource Button.Primary}"
+                                Click="OnScanClick" />
+                        <Button Margin="8,0,0,0"
+                                Padding="12,0"
+                                Content="去软件清单"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnGoPackagesClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 四张统计卡：数字是主语，标签退成附注 -->
+            <UniformGrid Margin="0,12,0,0" Columns="4" Rows="1">
+                <Border Margin="0,0,10,0" Padding="14,12"
+                        Background="{StaticResource Brush.Card}"
+                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                        CornerRadius="{StaticResource Corner.Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="TotalText"
+                                   FontSize="{StaticResource FontSize.StatsNumber}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="0" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="已安装" />
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,0,10,0" Padding="14,12"
+                        Background="{StaticResource Brush.Card}"
+                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                        CornerRadius="{StaticResource Corner.Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="ReinstallableText"
+                                   FontSize="{StaticResource FontSize.StatsNumber}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Accent}"
+                                   Text="0" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="可自动重装" />
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,0,10,0" Padding="14,12"
+                        Background="{StaticResource Brush.Card}"
+                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                        CornerRadius="{StaticResource Corner.Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="SelectedText"
+                                   FontSize="{StaticResource FontSize.StatsNumber}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="0" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="已勾选" />
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="14,12"
+                        Background="{StaticResource Brush.Card}"
+                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                        CornerRadius="{StaticResource Corner.Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="UnsupportedText"
+                                   FontSize="{StaticResource FontSize.StatsNumber}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="0" />
+                        <TextBlock Margin="0,2,0,0"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="不支持自动重装" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- 下一步：三个动作卡片，语言与左侧导航一致 -->
+            <TextBlock Margin="0,20,0,8"
+                       FontSize="{StaticResource FontSize.Aux}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.Muted}"
+                       Text="接下来" />
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Margin="0,0,10,0" Padding="14,12"
+                        Background="{StaticResource Brush.Card}"
+                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                        CornerRadius="{StaticResource Corner.Card}">
+                    <StackPanel>
+                        <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="挑选要保留的软件" />
+                        <TextBlock Margin="0,4,0,10"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Small}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="在软件清单里搜索、按分组筛选、整组勾选；勾选会立刻写盘，下次打开还在。" />
+                        <Button HorizontalAlignment="Left"
+                                Padding="12,0"
+                                Content="打开软件清单"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnGoPackagesClick" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Padding="14,12"
+                        Background="{StaticResource Brush.Card}"
+                        BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                        CornerRadius="{StaticResource Corner.Card}">
+                    <StackPanel>
+                        <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="导出重装配置" />
+                        <TextBlock Margin="0,4,0,10"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Small}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   Text="生成 apps.json、双击即跑的恢复脚本，以及一页「无法自动重装」的待办说明。" />
+                        <Button HorizontalAlignment="Left"
+                                Padding="12,0"
+                                Content="打开导出中心"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnGoExportClick" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

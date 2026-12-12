@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    设置与诊断页：把所有「出问题时要看的东西」集中在一屏。
+    这里的动作全是只读或可逆的（打开目录 / 打开日志 / 清缓存），
+    唯一有副作用的是清缓存，因此单独走一次确认。
+-->
+<UserControl x:Class="WingetManagerWpf.Views.Pages.DiagnosticsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource Brush.Bg}"
+             FontFamily="{StaticResource FontFamily.Ui}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,18,16,24" MaxWidth="880" HorizontalAlignment="Left">
+
+            <TextBlock FontSize="{StaticResource FontSize.DialogTitle}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.Text}"
+                       Text="设置与诊断" />
+
+            <TextBlock Margin="0,6,0,0"
+                       TextWrapping="Wrap"
+                       FontSize="{StaticResource FontSize.Body}"
+                       Foreground="{StaticResource Brush.Muted}"
+                       Text="扫描失败、结果不对、导出报错——先看这一页。四项信息足以定位绝大多数问题。" />
+
+            <!-- winget 状态 -->
+            <Border Margin="0,14,0,0" Padding="14,12"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="WingetDot"
+                                     Width="7" Height="7"
+                                     Margin="0,0,7,0"
+                                     VerticalAlignment="Center"
+                                     Fill="{StaticResource Brush.Muted3}" />
+                            <TextBlock x:Name="WingetStateText"
+                                       FontSize="{StaticResource FontSize.Body}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush.Text}"
+                                       VerticalAlignment="Center"
+                                       Text="winget 状态" />
+                        </StackPanel>
+                        <TextBlock x:Name="WingetPathText"
+                                   Margin="0,6,0,0"
+                                   FontFamily="{StaticResource FontFamily.Mono}"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="WingetDetailText"
+                                   Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted2}" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            Padding="12,0"
+                            Content="修复引导"
+                            Style="{StaticResource Button.Outline}"
+                            Click="OnGuideClick" />
+                </Grid>
+            </Border>
+
+            <!-- 数据目录 -->
+            <Border Margin="0,10,0,0" Padding="14,12"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="数据目录" />
+                        <TextBlock x:Name="DataDirText"
+                                   Margin="0,6,0,0"
+                                   FontFamily="{StaticResource FontFamily.Mono}"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted2}"
+                                   Text="勾选记录、设置、元数据缓存都在这。便携模式下跟着程序走，普通模式在 %LOCALAPPDATA%。" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            Padding="12,0"
+                            Content="打开目录"
+                            Style="{StaticResource Button.Outline}"
+                            Click="OnOpenDataDirClick" />
+                </Grid>
+            </Border>
+
+            <!-- 缓存 -->
+            <Border Margin="0,10,0,0" Padding="14,12"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource Brush.Text}"
+                                       Text="元数据缓存" />
+                            <Border Margin="8,0,0,0"
+                                    Padding="6,0"
+                                    VerticalAlignment="Center"
+                                    Background="{StaticResource Brush.ChipBg}"
+                                    CornerRadius="{StaticResource Corner.Tag}">
+                                <TextBlock x:Name="CacheCountText"
+                                           FontSize="{StaticResource FontSize.Micro}"
+                                           Foreground="{StaticResource Brush.Muted}"
+                                           Text="0 条" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="CacheHintText"
+                                   Margin="0,6,0,0"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted2}"
+                                   Text="记录「这个包属于软件还是运行库」的判定结果。清掉不会丢勾选，只是下次扫描会重新判定一遍。" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            Padding="12,0"
+                            Content="清理缓存"
+                            Style="{StaticResource Button.Outline}"
+                            Click="OnClearCacheClick" />
+                </Grid>
+            </Border>
+
+            <!-- 日志 -->
+            <Border Margin="0,10,0,0" Padding="14,12"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock FontSize="{StaticResource FontSize.Body}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Text}"
+                                   Text="运行日志" />
+                        <TextBlock x:Name="LogPathText"
+                                   Margin="0,6,0,0"
+                                   FontFamily="{StaticResource FontFamily.Mono}"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Margin="0,4,0,0"
+                                   TextWrapping="Wrap"
+                                   FontSize="{StaticResource FontSize.Micro}"
+                                   Foreground="{StaticResource Brush.Muted2}"
+                                   Text="512KB × 2 轮转。报错时把最近几十行贴出来即可定位问题，路径里的用户名已由「复制诊断信息」自动打码。" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Padding="12,0"
+                                Content="复制诊断信息"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnCopyDiagnosticsClick" />
+                        <Button Margin="8,0,0,0"
+                                Padding="12,0"
+                                Content="打开日志"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnOpenLogClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 快捷键提示：与「帮助关于」的完整表呼应，这里只放排查时最常用的两个 -->
+            <Border Margin="0,14,0,0" Padding="14,12"
+                    Background="{StaticResource Brush.Band}"
+                    BorderBrush="{StaticResource Brush.LineSoft}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <TextBlock TextWrapping="Wrap"
+                           FontSize="{StaticResource FontSize.Micro}"
+                           Foreground="{StaticResource Brush.Muted}"
+                           Text="F5 重新扫描 · Ctrl L 打开日志文件 · Ctrl 1~5 切换目的地" />
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

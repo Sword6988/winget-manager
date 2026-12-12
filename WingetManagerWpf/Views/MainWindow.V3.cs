@@ -508,10 +508,17 @@ namespace WingetManagerWpf.Views
 
             menu.Items.Add(new Separator());
 
+            AddMenuItem(menu, "前往导出中心（Ctrl E 打开导出对话框）", delegate { NavigateTo(NavigationDestination.Export); });
+            AddMenuItem(menu, "前往设置与诊断", delegate { NavigateTo(NavigationDestination.Diagnostics); });
+
+            menu.Items.Add(new Separator());
+
             AddMenuItem(menu, "导出配置…（Ctrl E）", delegate { OpenExportDialog(); });
             AddMenuItem(menu, "打开数据目录", delegate { OpenDataDir(); });
             AddMenuItem(menu, "打开运行日志（Ctrl L）", delegate { OpenLogFile(); });
 
+            // 留着引用：Esc 的第一优先级要能关掉它，否则按 Esc 会去清搜索词而不是关菜单
+            _moreMenu = menu;
             menu.IsOpen = true;
         }
 

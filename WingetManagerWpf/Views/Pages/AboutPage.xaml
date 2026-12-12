@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    帮助与关于：把原先藏在「关于」弹窗与肌肉记忆里的东西摊开。
+    快捷键表是这一页的主要价值 —— 它有 8 个组合键，靠记是不可能记住的。
+-->
+<UserControl x:Class="WingetManagerWpf.Views.Pages.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource Brush.Bg}"
+             FontFamily="{StaticResource FontFamily.Ui}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,18,16,24" MaxWidth="880" HorizontalAlignment="Left">
+
+            <TextBlock FontSize="{StaticResource FontSize.DialogTitle}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.Text}"
+                       Text="帮助与关于" />
+
+            <TextBlock x:Name="VersionText"
+                       Margin="0,6,0,0"
+                       TextWrapping="Wrap"
+                       FontSize="{StaticResource FontSize.Body}"
+                       Foreground="{StaticResource Brush.Muted}" />
+
+            <!-- 这个工具到底做什么 -->
+            <Border Margin="0,14,0,0" Padding="14,12"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <StackPanel>
+                    <TextBlock FontSize="{StaticResource FontSize.Body}"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource Brush.Text}"
+                               Text="它是做什么的" />
+                    <TextBlock Margin="0,6,0,0"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSize.Small}"
+                               Foreground="{StaticResource Brush.Muted}"
+                               Text="读取这台机器上已安装的软件，挑出 winget 能自动重装的那些，导出成一份重装配置。程序只读不写：不会卸载、不会安装、不会改动系统里的任何软件。" />
+                    <TextBlock Margin="0,6,0,0"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSize.Small}"
+                               Foreground="{StaticResource Brush.Muted}"
+                               Text="重装系统后，双击导出的恢复脚本就能按清单批量装回来；脚本会跳过源里已下架的包，不影响其余安装。" />
+                </StackPanel>
+            </Border>
+
+            <!-- 快捷键表 -->
+            <TextBlock Margin="0,20,0,8"
+                       FontSize="{StaticResource FontSize.Aux}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.Muted}"
+                       Text="快捷键" />
+
+            <Border Padding="4"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <StackPanel x:Name="ShortcutHost" Margin="10,6" />
+            </Border>
+
+            <!-- 数据与隐私 -->
+            <TextBlock Margin="0,20,0,8"
+                       FontSize="{StaticResource FontSize.Aux}"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource Brush.Muted}"
+                       Text="数据与隐私" />
+
+            <Border Padding="14,12"
+                    Background="{StaticResource Brush.Card}"
+                    BorderBrush="{StaticResource Brush.Line}" BorderThickness="1"
+                    CornerRadius="{StaticResource Corner.Card}">
+                <StackPanel>
+                    <TextBlock TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSize.Small}"
+                               Foreground="{StaticResource Brush.Muted}"
+                               Text="全部数据都留在本机：勾选记录 settings.json / 缓存 metadata-cache.json / 日志 app.log，都写在数据目录里，不上传任何服务器。" />
+                    <TextBlock x:Name="DataFileText"
+                               Margin="0,8,0,0"
+                               FontFamily="{StaticResource FontFamily.Mono}"
+                               FontSize="{StaticResource FontSize.Micro}"
+                               Foreground="{StaticResource Brush.Muted2}"
+                               TextWrapping="Wrap" />
+                    <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                        <Button Padding="12,0"
+                                Content="复制诊断信息"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnCopyDiagnosticsClick" />
+                        <Button Margin="8,0,0,0"
+                                Padding="12,0"
+                                Content="打开日志"
+                                Style="{StaticResource Button.Outline}"
+                                Click="OnOpenLogClick" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
