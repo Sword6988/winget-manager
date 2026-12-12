@@ -1062,8 +1062,61 @@ namespace WingetManagerWpf.SelfTest
             int betaIndex = html.IndexOf("data-key=\"beta.id\"", StringComparison.Ordinal);
             True(alphaIndex > 0 && betaIndex > 0 && alphaIndex < betaIndex, "按名称小写排序（alpha 在 Beta 前）");
 
+            // ── 外观与可读性（导出 HTML 审计 #1–#8）─────────────────────────
+            // 三级文字（版本号/导出时间/节说明/页脚）必须过 AA 4.5：旧值 #8b93a1 只有 2.89
+            True(html.Contains("--ink3:#667080"), "浅色三级文字用 #667080（对 bg 4.67、对卡片 5.01）");
+            Equal(1, CountOccurrences(html, "--ink3:#8b93a1"), "浅色不再用 #8b93a1（2.89 不达标），只剩暗色那一处");
+            True(html.Contains("--warn:#95570a"), "警告标签文字加深到 #95570a（11px 小字需 4.5）");
+            True(html.Contains("nav button.on{color:#0f1216}"), "暗色下选中按钮改深字（白字配 #5b93ff 只有 2.97）");
+
+            // 打印：不能靠背景色表达勾选。经济模式丢弃背景，蓝底白勾会变成两张空框
+            True(html.Contains("input[type=checkbox]:checked::after{border-color:#000}"),
+                 "打印时对勾改成黑色（不依赖背景色也能看出勾没勾）");
+            True(!html.Contains("print-color-adjust"),
+                 "没有引入 print-color-adjust:exact（会把暗色 --card 的列表整块打成黑底）");
+            True(html.Contains("ul,li{background:#fff;border-color:#c8c8c8}"), "打印强制白底（暗色下 --card 是深色）");
+            True(html.Contains("li.done{opacity:1}"), "打印时取消已装项淡化（低分辨率打印会糊成灰块）");
+
+            // 折行：break-all 会切碎英文单词，而中文本来就能在字间断行
+            True(!html.Contains("word-break:break-all"), "不再用 word-break:break-all");
+            True(html.Contains("overflow-wrap:anywhere"), "改用 overflow-wrap:anywhere（仅在超宽时断）");
+
+            // 零命中兜底：否则筛选/搜索没结果时整页只剩标题与「待装 N」，看着像坏了
+            True(html.Contains("id=\"empty\"") && html.Contains("没有匹配的条目"), "有零命中兜底提示");
+            True(html.Contains("getElementById('empty')"), "JS 按命中数切换兜底提示");
+
+            // 同名不同架构：x64/x86 是两个独立包（32 位程序要 x86 runtime），两个都得装。
+            // 但它们名字与版本一字不差，不标架构用户只会以为「怎么重复了两遍」。
+            var ink64 = new Package
+            {
+                Name = "Ink", PackageIdentifier = @"msix\ink_1.0.0.0_x64__8wekyb3d8bbwe",
+                Version = "1.0", Source = "msix", IdKind = WingetManagerWpf.Models.IdKind.Msix
+            };
+            var ink86 = new Package
+            {
+                Name = "Ink", PackageIdentifier = @"msix\ink_1.0.0.0_x86__8wekyb3d8bbwe",
+                Version = "1.0", Source = "msix", IdKind = WingetManagerWpf.Models.IdKind.Msix
+            };
+            var solo = new Package
+            {
+                Name = "Solo", PackageIdentifier = @"arp\machine\x64\{GUID}",
+                Version = "2.0", Source = "", IdKind = WingetManagerWpf.Models.IdKind.Registry
+            };
+            string dup = ExportProfiles.BuildUninstallableHtml(new List<Package> { ink64, ink86, solo });
+            Equal(2, CountOccurrences(dup, "class=\"arch\""), "重名的两条各标一次架构（共 2 处）");
+            True(dup.Contains(">x64</span>") && dup.Contains(">x86</span>"), "架构值取自包键而非名称猜测");
+            int soloPos = dup.IndexOf(">Solo</span>", StringComparison.Ordinal);
+            True(soloPos > 0
+                 && dup.IndexOf("class=\"arch\"", soloPos, StringComparison.Ordinal) < 0,
+                 "独名项不标架构（否则整页都是没有信息量的后缀）");
+            True(dup.Contains("title=\"同名的 x64 与其它架构是两个独立包，都要装\""),
+                 "架构标记带解释性 title，点不出也能看懂");
+
             string empty = ExportProfiles.BuildUninstallableHtml(new List<Package>());
-            True(empty.Contains("（没有这类软件，全部都能自动重装）"), "空集合文案");
+            True(empty.Contains("<style>") && empty.Contains(".wrap{max-width:820px;margin:0 auto"),
+                 "空清单也带完整样式（旧版只有 class 名没有 <style>，导出的是无样式裸页）");
+            True(empty.Contains("（没有这类软件，全部都能自动重装）"),
+                 "空集合文案与原版逐字一致（qa_verify 有对照检查，不能顺手改写）");
             True(!empty.Contains("<ul>") && !empty.Contains("<section>"), "空集合不输出列表与分节");
         }
 

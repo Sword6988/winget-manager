@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>无法自动重装清单 · 0 项</title>
+<style>
+/* 这份模板只服务「0 项」这一种情况，但绝不能省样式：
+   旧版只写了 class 名、没有 <style>，导出后是一张铺满全宽、16px 默认字体、
+   无留白的裸页面 —— 与「本页离线可用」的排版宣示完全脱节。
+   令牌与主模板同源，字体栈也一致，两份产物放在一起看才是同一个东西。 */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1a1d23;--ink2:#5b6270;--ink3:#667080;--line:#e6e8ec}
+@media (prefers-color-scheme:dark){:root{--bg:#15171b;--card:#1c1f25;--ink:#e8eaee;--ink2:#a7aeba;--ink3:#8b93a1;--line:#2a2e36}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:28px 20px 56px}
+h1{font-size:22px;margin:0 0 6px;letter-spacing:.01em}
+.meta{margin:0;color:var(--ink3);font-size:13px}
+.lead{margin:18px 0 0;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:12px;color:var(--ink3);font-size:14px}
+@media print{body{background:#fff;color:#000}.lead{background:#fff;border-color:#c8c8c8}.meta{color:#333}}
+</style>
 </head>
 <body>
 <div class="wrap">

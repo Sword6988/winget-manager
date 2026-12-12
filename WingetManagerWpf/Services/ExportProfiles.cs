@@ -318,9 +318,25 @@ namespace WingetManagerWpf.Services
                     new Dictionary<string, string> { { "STAMP", HtmlText(stamp) } });
             }
 
+            // 同名多条 = 同一软件的不同架构包（x64 / x86 是两个独立安装单位，
+            // 32 位程序要 x86 runtime，两个都装才算装好）。但它们在页面上名字与版本
+            // 一字不差，用户只会觉得「怎么重复了两遍」，不知道该勾一个还是两个。
+            // 只给重名项标架构：全标会让另外 40 项多出一层没有信息量的后缀。
+            var nameHits = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            CountNames(apps, nameHits);
+            CountNames(deps, nameHits);
+            var duplicated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, int> pair in nameHits)
+            {
+                if (pair.Value > 1)
+                {
+                    duplicated.Add(pair.Key);
+                }
+            }
+
             var sections = new StringBuilder(8 * 1024);
-            AppendHtmlSection(sections, "普通软件", apps, "标「无独立安装包」的，装的时候直接写进了系统，没有安装包可留 —— 到对应软件官网下最新版重装即可。");
-            AppendHtmlSection(sections, "系统组件 / 运行库", deps, "一般由别的软件自动装进来，多数不用单独装；缺了对应软件会提示找不到 DLL。");
+            AppendHtmlSection(sections, "普通软件", apps, "标「无独立安装包」的，装的时候直接写进了系统，没有安装包可留 —— 到对应软件官网下最新版重装即可。", duplicated);
+            AppendHtmlSection(sections, "系统组件 / 运行库", deps, "一般由别的软件自动装进来，多数不用单独装；缺了对应软件会提示找不到 DLL。", duplicated);
 
             return Templates.Fill(
                 Templates.Get(TemplateUninstallable),
@@ -333,8 +349,11 @@ namespace WingetManagerWpf.Services
                 });
         }
 
-        /// <summary>写一节：标题（带计数）→ 一句说明 → 条目列表。空节整节省略。</summary>
-        private static void AppendHtmlSection(StringBuilder sb, string title, List<Package> items, string hint)
+        /// <summary>
+        /// 写一节：标题（带计数）→ 一句说明 → 条目列表。空节整节省略。
+        /// <paramref name="duplicated"/> 里的名字会在末尾追加架构标记（见 <see cref="ArchOf"/>）。
+        /// </summary>
+        private static void AppendHtmlSection(StringBuilder sb, string title, List<Package> items, string hint, HashSet<string> duplicated)
         {
             if (items.Count == 0)
             {
@@ -353,7 +372,7 @@ namespace WingetManagerWpf.Services
             for (int i = 0; i < items.Count; i++)
             {
                 Package package = items[i];
-                string name = string.IsNullOrEmpty(package.Name) ? package.PackageIdentifier ?? string.Empty : package.Name;
+                string name = DisplayName(package);
                 string tag = UninstallableTag(package);
                 string note = ExplainUninstallableNote(package);
 
@@ -365,6 +384,15 @@ namespace WingetManagerWpf.Services
                 sb.Append("  <input type=\"checkbox\" data-key=\"").Append(HtmlText(package.Key)).Append("\" aria-label=\"")
                   .Append(HtmlText(name)).Append("\">\r\n");
                 sb.Append("  <div class=\"body\">\r\n    <span class=\"nm\">").Append(HtmlText(name)).Append("</span>");
+
+                // 只有重名项才标架构；title 里把「为什么要区分」一次说清
+                string arch = duplicated != null && duplicated.Contains(name) ? ArchOf(package) : null;
+                if (!string.IsNullOrEmpty(arch))
+                {
+                    sb.Append("<span class=\"arch\" title=\"同名的 ").Append(HtmlText(arch))
+                      .Append(" 与其它架构是两个独立包，都要装\">").Append(HtmlText(arch)).Append("</span>");
+                }
+
                 if (!string.IsNullOrEmpty(package.Version))
                 {
                     sb.Append("<span class=\"ver\">v").Append(HtmlText(package.Version)).Append("</span>");
@@ -391,6 +419,50 @@ namespace WingetManagerWpf.Services
             }
 
             sb.Append("</ul>\r\n</section>\r\n");
+        }
+
+        /// <summary>按显示名累计出现次数，供「重名才标架构」判定。</summary>
+        private static void CountNames(List<Package> items, Dictionary<string, int> hits)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                string name = DisplayName(items[i]);
+                int seen;
+                hits.TryGetValue(name, out seen);
+                hits[name] = seen + 1;
+            }
+        }
+
+        /// <summary>条目显示名：优先 <c>Name</c>，没有则退回包标识（极少数 ARP 项缺名称）。</summary>
+        private static string DisplayName(Package package)
+        {
+            return string.IsNullOrEmpty(package.Name)
+                ? package.PackageIdentifier ?? string.Empty
+                : package.Name;
+        }
+
+        /// <summary>
+        /// 从包键推断架构，覆盖两种键格式：
+        /// <c>arp\machine\x64\{GUID}</c> 用反斜杠分段，<c>msix\family_ver_x64__publisher</c> 用双下划线。
+        /// 只认这两个位置，免得误伤名字里恰好含 "x64" 的包。
+        /// 取不到（neutral 包、或格式未识别）返回 <c>null</c>，调用方据此不标。
+        /// </summary>
+        private static string ArchOf(Package package)
+        {
+            string key = package.Key ?? string.Empty;
+            if (key.IndexOf("_x64__", StringComparison.OrdinalIgnoreCase) >= 0
+                || key.IndexOf(@"\x64\", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "x64";
+            }
+
+            if (key.IndexOf("_x86__", StringComparison.OrdinalIgnoreCase) >= 0
+                || key.IndexOf(@"\x86\", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "x86";
+            }
+
+            return null;
         }
 
         /// <summary>
