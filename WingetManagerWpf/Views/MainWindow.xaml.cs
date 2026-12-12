@@ -867,9 +867,11 @@ namespace WingetManagerWpf.Views
 
             string[] keywords = _vm.HighlightKeywords;
 
-            // 可见集合判定由 ViewModel 给（分组 / 搜索 / 视图三态一处定义），
-            // 渲染、计数、批量勾选共用同一条谓词
-            IList<GroupRender> sections = _presenter.Rebuild(
+            // S2：列表渲染改走「可绑定模型树」——ListPresenter 用同一条可见谓词把
+            // 数据折叠成 GroupRowModels（含 GroupHeaderModel + 每行 PackageRowModel），
+            // 再由控件依赖属性 RowModel / HeaderModel 直接绑定。模型是数据源，
+            // 控件实例字典照旧保留给吸顶头 / 就地折叠 / 焦点 / 右键菜单用。
+            IList<GroupRowModels> groups = _presenter.BuildRowModels(
                 _vm.Packages, _vm.BuildVisibilityQuery(), _vm.BuildExpandedMap());
 
             SectionsHost.Children.Clear();
@@ -880,15 +882,15 @@ namespace WingetManagerWpf.Views
             _sectionTops.Clear();
             _sectionTitles.Clear();
 
-            for (int i = 0; i < sections.Count; i++)
+            for (int i = 0; i < groups.Count; i++)
             {
-                GroupRender section = sections[i];
+                GroupRowModels group = groups[i];
+                GroupHeaderModel header = group.Header;
                 var control = new GroupSectionControl();
 
-                control.Header.Bind(section.Title, section.SelectedCount, section.SelectableCount,
-                                    section.Expanded, section.Selectable);
+                control.Header.HeaderModel = header;
 
-                string capturedTitle = section.Title;
+                string capturedTitle = header.Title;
                 GroupSectionControl capturedSection = control;
                 control.Header.ToggleRequested += delegate { ToggleGroupInPlace(capturedTitle, capturedSection); };
                 control.Header.GroupActionRequested += delegate(object s, GroupActionEventArgs args)
@@ -902,20 +904,19 @@ namespace WingetManagerWpf.Views
                     _vm.SelectGroup(capturedTitle, args.Select);
                 };
 
-                control.SetExpanded(section.Expanded);
+                control.SetExpanded(header.Expanded);
 
-                for (int j = 0; j < section.Rows.Count; j++)
+                for (int j = 0; j < group.Rows.Count; j++)
                 {
-                    Package package = section.Rows[j];
-                    PackageRowControl row = CreateRow(package, keywords);
+                    PackageRowControl row = CreateRow(group.Rows[j], keywords);
                     control.Rows.Children.Add(row);
                 }
 
                 SectionsHost.Children.Add(control);
 
-                _sectionByTitle[section.Title] = control;
+                _sectionByTitle[header.Title] = control;
                 _sectionOrder.Add(control);
-                _sectionTitles.Add(section.Title);
+                _sectionTitles.Add(header.Title);
             }
 
             _stickyDirty = true;
@@ -949,19 +950,23 @@ namespace WingetManagerWpf.Views
             }));
         }
 
-        private PackageRowControl CreateRow(Package package, string[] keywords)
+        private PackageRowControl CreateRow(PackageRowModel model, string[] keywords)
         {
             var row = new PackageRowControl();
-            row.Bind(package, _vm.IsChecked(package.Key));
+
+            // S2：行控件直接绑定模型，不再命令式塞 Package。
+            // SetHighlight / SetCompact 仍走原路径（展示态，不属于数据模型）。
+            row.RowModel = model;
             row.SetHighlight(keywords);
             row.SetCompact(_narrow);
 
-            Package captured = package;
+            Package captured = model.Package;
+            string capturedKey = model.Key;
 
             row.ToggleRequested += delegate
             {
                 // 整行可点的代价是误触：取消勾选前留一份快照，供「撤销」与 Ctrl Z 回退
-                if (_vm.IsChecked(captured.Key))
+                if (_vm.IsChecked(capturedKey))
                 {
                     BeginUndo("已取消勾选「" + (captured.Name ?? captured.PackageIdentifier) + "」");
                 }
@@ -971,16 +976,22 @@ namespace WingetManagerWpf.Views
                 // ViewModel 是唯一真相：勾选表更新后回写行控件，
                 // 避免「复选框自己翻了、内存里没翻」的两套状态
                 PackageRowControl current;
-                if (_rowByKey.TryGetValue(captured.Key, out current))
+                if (_rowByKey.TryGetValue(capturedKey, out current))
                 {
-                    current.ApplyCheckedState(_vm.IsChecked(captured.Key));
+                    bool nowChecked = _vm.IsChecked(capturedKey);
+                    current.ApplyCheckedState(nowChecked);
+                    // 模型投影与 VM 同步：下次从模型重渲染不会把勾选态读回旧值
+                    if (current.RowModel != null)
+                    {
+                        current.RowModel.IsChecked = nowChecked;
+                    }
                 }
             };
 
             row.CopyRequested += delegate { CopyPackageId(captured); };
 
             // 右键菜单不挂在行上：整窗共用 SectionsHost 的那一份，见 OnRowMenuOpening
-            _rowByKey[package.Key] = row;
+            _rowByKey[capturedKey] = row;
             _flatRows.Add(row);
             return row;
         }

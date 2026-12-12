@@ -131,6 +131,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T60 UndoService 单快照：防御性拷贝、取走即失效", CaseUndoService);
             RunCase("T61 NavigationStack 默认主页 / push / pop / 参数 / Reset", CaseNavigationStack);
             RunCase("T62 BusyGate 幂等置位与 Changed 只在意值时触发", CaseBusyGate);
+            RunCase("T63 BuildRowModels 可绑定投影与 Rebuild 同构（勾选/折叠/搜索）", CaseBuildRowModels);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -2607,6 +2608,87 @@ namespace WingetManagerWpf.SelfTest
             var unsupported = new GroupHeaderModel(Groups.Unsupported, 7, 0, true);
             True(!unsupported.Selectable, "winget 不支持组不可勾选");
             Equal("7", unsupported.CountText, "不可勾选组只显示总数");
+        }
+
+        /// <summary>
+        /// T63：S2 的 BuildRowModels 产出的可绑定模型树，必须与 Rebuild 的渲染集合同构：
+        /// 同样的分组顺序、行数、折叠态、勾选态，且搜索过滤后逐行一致。
+        /// </summary>
+        private static void CaseBuildRowModels()
+        {
+            var presenter = new ListPresenter();
+            var chrome = new Package { PackageIdentifier = "A.Chrome", Name = "Chrome", Version = "1.0", Reinstallable = true };
+            var dep = new Package { PackageIdentifier = "B.VC", Name = "VC Redist", Reinstallable = true, IsDependency = true };
+            var legacy = new Package { PackageIdentifier = "ARP\\Old", Name = "Old", Reinstallable = false };
+            var packages = new List<Package> { chrome, dep, legacy };
+
+            var checkedMap = new Dictionary<string, bool>(StringComparer.Ordinal);
+            checkedMap["a.chrome"] = true;
+            var expandedMap = new Dictionary<string, bool>(StringComparer.Ordinal);
+            expandedMap[Groups.Dependency] = false;
+
+            VisibilityQuery query = new VisibilityQuery("", null, PackageViewMode.All, checkedMap);
+            IList<GroupRowModels> groups = presenter.BuildRowModels(packages, query, expandedMap);
+            IList<GroupRender> sections = presenter.Rebuild(packages, query, expandedMap);
+
+            Equal(sections.Count, groups.Count, "模型分组数 = 渲染分组数");
+            for (int i = 0; i < sections.Count; i++)
+            {
+                Equal(sections[i].Title, groups[i].Header.Title, "第 " + i + " 组标题一致");
+                Equal(sections[i].Rows.Count, groups[i].Rows.Count, "第 " + i + " 组行数一致");
+                Equal(sections[i].Expanded, groups[i].Header.Expanded, "第 " + i + " 组折叠态一致");
+                Equal(sections[i].SelectedCount, groups[i].Header.SelectedCount, "第 " + i + " 组已选计数一致");
+                Equal(sections[i].SelectableCount, groups[i].Header.SelectableCount, "第 " + i + " 组可选计数一致");
+
+                for (int j = 0; j < sections[i].Rows.Count; j++)
+                {
+                    Equal(sections[i].Rows[j].Key, groups[i].Rows[j].Key, "组内第 " + j + " 行是同一个包");
+                    Equal(query.IsChecked(sections[i].Rows[j].Key), groups[i].Rows[j].IsChecked,
+                          "组内第 " + j + " 行勾选态投影一致");
+                }
+            }
+
+            // 不可重装行恒不勾（即便 checkedMap 误含它）
+            var badChecked = new Dictionary<string, bool>(StringComparer.Ordinal);
+            badChecked["arp\\old"] = true;
+            IList<GroupRowModels> forced = presenter.BuildRowModels(
+                packages, new VisibilityQuery("", null, PackageViewMode.All, badChecked), null);
+            PackageRowModel legacyRow = null;
+            foreach (GroupRowModels g in forced)
+            {
+                foreach (PackageRowModel r in g.Rows)
+                {
+                    if (r.Key == "arp\\old")
+                    {
+                        legacyRow = r;
+                    }
+                }
+            }
+            True(legacyRow != null, "不可重装行仍在模型树中");
+            True(legacyRow != null && !legacyRow.IsChecked, "不可重装行恒投影为未勾");
+
+            // 搜索过滤后行数收缩，模型树同步收缩（与 SearchQuery 一致）
+            IList<SearchToken> tokens = SearchQuery.Tokenize("chrome");
+            IList<GroupRowModels> searched = presenter.BuildRowModels(
+                packages, new VisibilityQuery("", tokens, PackageViewMode.All, null), null);
+            int searchedRows = 0;
+            foreach (GroupRowModels g in searched)
+            {
+                searchedRows += g.Rows.Count;
+            }
+            Equal(1, searchedRows, "搜索 chrome 后模型树只剩 1 行");
+
+            // 折叠态 → 组头 CountText 文案仍正确
+            GroupRowModels depGroup = null;
+            foreach (GroupRowModels g in groups)
+            {
+                if (g.Header.Title == Groups.Dependency)
+                {
+                    depGroup = g;
+                }
+            }
+            True(depGroup != null && !depGroup.Header.Expanded, "模型组头折叠态传递");
+            Equal("0/1", depGroup == null ? string.Empty : depGroup.Header.CountText, "模型组头计数文案");
         }
 
         /// <summary>T60：UndoService 单快照 —— 防御性拷贝、取走即失效。</summary>

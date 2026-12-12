@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using WingetManagerWpf.ViewModels;
 
 namespace WingetManagerWpf.Controls
 {
@@ -12,6 +13,32 @@ namespace WingetManagerWpf.Controls
     /// </summary>
     public partial class GroupHeaderControl : UserControl
     {
+        /// <summary>
+        /// S2：分组头的可绑定数据源。<see cref="GroupHeaderModel"/> 是 WPF-free 投影，
+        /// 由 <c>ListPresenter.BuildRowModels</c> 算出后直接绑定到这里。
+        /// </summary>
+        public static readonly DependencyProperty HeaderModelProperty =
+            DependencyProperty.Register("HeaderModel", typeof(GroupHeaderModel), typeof(GroupHeaderControl),
+                                        new PropertyMetadata(null, OnHeaderModelChanged));
+
+        public GroupHeaderModel HeaderModel
+        {
+            get { return (GroupHeaderModel)GetValue(HeaderModelProperty); }
+            set { SetValue(HeaderModelProperty, value); }
+        }
+
+        private static void OnHeaderModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var header = (GroupHeaderControl)d;
+            var model = e.NewValue as GroupHeaderModel;
+            if (model == null)
+            {
+                return;
+            }
+
+            header.Bind(model.Title, model.SelectedCount, model.SelectableCount, model.Expanded, model.Selectable);
+        }
+
         private const string SelectAllLabel = "全选本组";
 
         private const string AllSelectedLabel = "全不选";

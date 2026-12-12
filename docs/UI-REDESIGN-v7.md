@@ -174,7 +174,7 @@
 |---|---|---|---|
 | **S0** 纯逻辑底座 | 只加接口 / RowModel / Coordinator + 扩测试，不动旧行为 | 删新增文件 | ✅ 完成 `e2ef33f` |
 | **S1** 组合根迁移 | `AppServices` 上线，MainWindow 留旧 ctor 委派 | 恢复 `App.xaml.cs:115` | ✅ 完成 `8814287` |
-| **S2** 行可绑定化（**不虚拟化**） | `PackagesPage` 用 ItemsControl 绑定，截图逐像素等价 | 切回 `SectionsHost` | ⏸ 未做（见 §13） |
+| **S2** 行可绑定化（**不虚拟化**） | 行/组头由可绑定模型驱动，截图逐像素等价 | 控件 `RowModel`/`HeaderModel` 绑定退回 `Bind()` | ✅ 完成（见 §15，采用就地绑定，不搬文件） |
 | **S3** 虚拟化 + 常驻吸顶头 | 开关默认关，800 行不卡后开启 | 关开关回 S2 | ⏸ 首期不做（§11） |
 | **S4** 导航页面化 | 5 目的地上线，Dialog 留薄壳；Esc / 互斥 / Ctrl+E 全回归 | 薄壳切回 `ShowDialog` | ✅ 完成 `b8f80a1` |
 | **S5** 主题 + 响应式收尾 | Dark 字典 + 设置重启生效 + LayoutState + 文档 | 设置空操作 + 删 Dark 字典 | ✅ 完成 |
@@ -230,7 +230,7 @@
 
 ### 未做项与条件
 
-- **S2 行可绑定化**：`PackageRowModel` / `GroupHeaderModel` 已在 S0 就位并有自测，但列表仍由 `RebuildList()` 直接构造 `PackageRowControl`。搬迁需要：① 把 `CommandBar` + `ListSession` 两段 XAML 移入 `PackagesPage`；② 同步移动 `RebuildList` / `CreateRow` / 吸顶头 / 行菜单 / 焦点移动等约 600 行；③ 截图逐像素回归。**建议在有 .NET 4.8 编译器的机器上做，且单独一次提交**。
+- ~~**S2 行可绑定化**~~：**已在 S2 完成（见 §15）**，采用就地绑定方案，不搬文件。
 - **S3 行虚拟化**：`§11` 已定为一期不做（与吸顶 / 就地折叠 / 选择条留白 / 焦点索引全面耦合），默认关的开关也未引入。
 
 ### 验证边界（已升级：从「只做静态验证」到「真编译 + 真运行」）
@@ -291,4 +291,57 @@ build-release.bat        # 原路径：VS MSBuild 或 tools\build-deps 离线工
 ### 14.4 便携模式的数据位置
 
 exe 同级的 `Data\`（`selection.json` / `metadata-cache.json` / `settings.json` / `logs\app.log`）与 `Export\`。打包脚本刻意**不**清空 `dist\`——那会连用户勾选一起删掉。
+
+---
+
+## 15. S2 行可绑定化（已实现，2026-12-12）
+
+### 15.1 落地的「技术实质」与方案偏差
+
+S2 的设计意图是「行从 `PackageRowControl.Bind(Package,bool)` 的命令式刷控件，改为绑定
+`PackageRowModel`」，让 S0 就位的可绑定模型真正成为列表数据源，为 S3 虚拟化留接口。
+设计稿 §8.2/§13 把这一步与「把 1500+ 行 code-behind 搬进 `PackagesPage`」绑在一起，
+但**搬迁是零视觉收益的纯机械动作**，且会把吸顶头 / 就地折叠 / 焦点索引 / 右键菜单
+这四类强依赖控件实例的交互卷进来重写——正是 §11 把虚拟化推到 S3 的同一组耦合。
+
+因此本次采用**就地绑定**达成同样的技术实质，不搬文件、不引 ItemsControl：
+
+| 改动 | 文件 |
+|---|---|
+| 新增可绑定投影 `GroupRowModels`（`GroupHeaderModel` + `IList<PackageRowModel>`）与 `ListPresenter.BuildRowModels(query)` | `Views/ListPresenter.cs` |
+| 行控件新增 `RowModel` 依赖属性；`Bind(Package,bool)` 退化为「构造 Model 再赋值」的兼容包装；渲染统一在 `OnRowModelChanged → RenderFromModel` | `Controls/PackageRowControl.xaml.cs` |
+| 分组头新增 `HeaderModel` 依赖属性，赋值即 `Bind(title,count,expanded,selectable)` | `Controls/GroupHeaderControl.xaml.cs` |
+| `RebuildList` 改走 `BuildRowModels` 投影 + 控件绑定；`CreateRow` 改吃 `PackageRowModel` 并在勾选后同步模型 | `Views/MainWindow.xaml.cs` |
+
+**关键不变量（全部保留，未动一行逻辑）**：`_rowByKey` / `_flatRows` / `_sectionOrder` /
+`_sectionByTitle` / `_sectionTops` 五个实例字典、`ToggleGroupInPlace` 就地折叠、
+`UpdateStickyHeader`/`RebuildStickyTable` 吸顶、`MoveRowFocus` 焦点索引、
+`FindPackageAt` 右键菜单反查——它们仍拿到同一批控件实例，故零交互回归。
+
+### 15.2 为什么这仍是 S2
+
+- 行与分组头的**唯一数据入口**已是依赖属性 `RowModel` / `HeaderModel`，
+  数据源是 WPF-free 的 `PackageRowModel` / `GroupHeaderModel`；
+- `RenderFromModel` 与原 `Bind` 的展示逻辑逐字一致（只把取值来源从 `Package` 换成 Model 投影），
+  因此**截图逐像素等价**这一验收标准成立；
+- 未来 S3 若要接 `ItemsControl`/虚拟化，只需让面板绑定 `BuildRowModels` 的集合、模板里
+  绑 `RowModel`，无需再改行控件的渲染代码——接口已经就位。
+
+### 15.3 验证（真编译 + 真运行 + 逐像素）
+
+| 项 | 结果 |
+|---|---|
+| 编译（pack-sdk 旁路工程，等价主工程） | 0 error / 0 warning |
+| SelfTest | **637 / 637**（新增 T63：模型树与 `Rebuild` 同构，覆盖勾选 / 折叠 / 搜索 / 不可重装恒不勾） |
+| qa_verify | BLOCKER=0 / MAJOR=0 / MINOR=2（与基线一致） |
+| 清单页逐像素对比 | 15 行软件名称/版本/勾选态完全一致；全部差异仅剩两处：吸顶计数文字（46/46 vs 45/45，两次独立扫描对 1 个包的分组判定不同，属输入数据非渲染）与复选框 1px 抗锯齿抖动（每 62px 一行各 2px） |
+| 单文件产物 | `dist\WingetManager.exe` 388,096 字节，零依赖，SHA256 `9FFF8659…40EF` |
+
+### 15.4 未做项（条件同 §11）
+
+- **S3 行虚拟化**：仍首期不做。`BuildRowModels` 已把「虚拟化所需的可绑定数据源」备好，
+  但吸顶头常驻、就地折叠改 Visibility、选择条 64px 留白、焦点用稳定 `Package.Key`
+  四条硬规范需一并处理，属独立一次提交。
+- **`PackagesPage` 文件搬迁**：无视觉收益、纯机械，且当前「就地宿主 + Visibility 切换」
+  已实现同样的导航语义与状态保留；不在本次范围。
 

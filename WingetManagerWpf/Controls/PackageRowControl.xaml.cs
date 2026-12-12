@@ -6,17 +6,43 @@ using System.Windows.Input;
 using System.Windows.Media;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Models;
+using WingetManagerWpf.ViewModels;
 
 namespace WingetManagerWpf.Controls
 {
     /// <summary>
     /// 一行已安装软件。负责三件纯展示的事：勾选框状态、标签、搜索命中高亮；
     /// 业务动作（勾选/复制）只抛事件，由 MainWindow 转给 ViewModel。
+    /// <para>
+    /// S2 起本控件的唯一数据入口是 <see cref="RowModel"/> 依赖属性（可绑定）；
+    /// <see cref="Bind(Package,bool)"/> 退化成「构造一个 Model 再赋值给该属性」的兼容包装。
+    /// </para>
     /// </summary>
     public partial class PackageRowControl : UserControl
     {
         /// <summary>winget 是默认来源，行内不再逐行重复标注（95 行里九成都是它）。</summary>
         private const string DefaultSource = "winget";
+
+        /// <summary>
+        /// 本行的可绑定数据源。<see cref="PackageRowModel"/> 是 WPF-free 投影，
+        /// 由 <c>ListPresenter.BuildRowModels</c> 从可见集合算出来后直接绑定到这里。
+        /// </summary>
+        public static readonly DependencyProperty RowModelProperty =
+            DependencyProperty.Register("RowModel", typeof(PackageRowModel), typeof(PackageRowControl),
+                                        new PropertyMetadata(null, OnRowModelChanged));
+
+        public PackageRowModel RowModel
+        {
+            get { return (PackageRowModel)GetValue(RowModelProperty); }
+            set { SetValue(RowModelProperty, value); }
+        }
+
+        private static void OnRowModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            var row = (PackageRowControl)d;
+            var model = e.NewValue as PackageRowModel;
+            row.RenderFromModel(model);
+        }
 
         private string[] _keywords = new string[0];
         private bool _compact;
@@ -44,16 +70,30 @@ namespace WingetManagerWpf.Controls
         /// <summary>用户按 Enter（复制包 ID）。</summary>
         public event EventHandler CopyRequested;
 
-        /// <summary>本行绑定的包。</summary>
-        public Package Package { get; private set; }
+        /// <summary>本行绑定的包（从 <see cref="RowModel"/> 投影出来，供右键菜单反查）。</summary>
+        public Package Package
+        {
+            get { return RowModel == null ? null : RowModel.Package; }
+        }
 
         /// <summary>
-        /// 绑定一个包。<paramref name="isChecked"/> 来自 ViewModel 的勾选表 —— 行控件自己
-        /// **不**维护勾选状态，避免「界面勾着、内存里没勾」。
+        /// 兼容入口：构造一个 <see cref="PackageRowModel"/> 交给 <see cref="RowModel"/> 依赖属性，
+        /// 真正的渲染统一发生在 <see cref="OnRowModelChanged"/>。
+        /// <paramref name="isChecked"/> 来自 ViewModel 的勾选表 —— 行控件自己**不**维护勾选状态。
         /// </summary>
         public void Bind(Package package, bool isChecked)
         {
-            Package = package;
+            RowModel = PackageRowModel.From(package, isChecked);
+        }
+
+        /// <summary>
+        /// 从可绑定模型渲染整行。字段全部取自 <see cref="PackageRowModel"/> 投影，
+        /// 展示逻辑与原 <c>Bind(Package,bool)</c> 逐字一致，故截图零差异。
+        /// </summary>
+        private void RenderFromModel(PackageRowModel model)
+        {
+            Package package = model == null ? null : model.Package;
+            bool isChecked = model != null && model.IsChecked;
             if (package == null)
             {
                 NameText.Text = string.Empty;

@@ -40,6 +40,29 @@ namespace WingetManagerWpf.Views
     }
 
     /// <summary>
+    /// 一个分组的「可绑定」投影：<see cref="Header"/> 携带计数与折叠态，
+    /// <see cref="Rows"/> 是逐行的 <see cref="PackageRowModel"/>。
+    /// <para>
+    /// S2 的数据源形态：控件侧 <c>PackageRowControl.RowModel</c> /
+    /// <c>GroupHeaderControl.HeaderModel</c> 依赖属性直接吃这两个对象，
+    /// 列表不再是「命令式给每个控件塞 Package」，而是「投影出模型再绑定」。
+    /// </para>
+    /// 纯数据、无 System.Windows 引用，可被 SelfTest 直接 new 出来断言。
+    /// </summary>
+    public sealed class GroupRowModels
+    {
+        public GroupRowModels(GroupHeaderModel header)
+        {
+            Header = header;
+            Rows = new List<PackageRowModel>();
+        }
+
+        public GroupHeaderModel Header { get; private set; }
+
+        public IList<PackageRowModel> Rows { get; private set; }
+    }
+
+    /// <summary>
     /// 列表编排：把「全部包 + 可见集合判定 + 勾选表 + 折叠表」算成「要渲染哪几组、每组哪些行」。
     /// <para>
     /// 刻意**不引用任何 System.Windows 类型**：它只做数据折叠，测试时可以直接 new 出来断言
@@ -126,6 +149,43 @@ namespace WingetManagerWpf.Views
             }
 
             return sections;
+        }
+
+        /// <summary>
+        /// S2：把可见集合投影成「可绑定模型树」——每组一个 <see cref="GroupHeaderModel"/>，
+        /// 每行一个 <see cref="PackageRowModel"/>，供控件依赖属性直接绑定。
+        /// <para>
+        /// 本方法与 <see cref="Rebuild"/> 共用同一条可见谓词（同一个 query），
+        /// 因此「模型树」与「旧渲染路径」的行集合、计数、折叠态必然一致。
+        /// 纯数据、无 System.Windows 引用，可在 SelfTest 里直接断言两者同构。
+        /// </para>
+        /// </summary>
+        public IList<GroupRowModels> BuildRowModels(IEnumerable<Package> packages, VisibilityQuery query,
+                                                    IDictionary<string, bool> expandedMap)
+        {
+            IList<GroupRender> sections = Rebuild(packages, query, expandedMap);
+            var groups = new List<GroupRowModels>();
+
+            for (int i = 0; i < sections.Count; i++)
+            {
+                GroupRender section = sections[i];
+                var header = new GroupHeaderModel(section.Title, section.SelectableCount,
+                                                  section.SelectedCount, section.Expanded);
+                var group = new GroupRowModels(header);
+
+                for (int j = 0; j < section.Rows.Count; j++)
+                {
+                    Package package = section.Rows[j];
+                    // 可见集合已经过 query 过滤；这里只需把勾选态投影进去。
+                    // query 可能为 null（兼容老调用），此时全部未勾。
+                    bool isChecked = query != null && query.IsChecked(package.Key);
+                    group.Rows.Add(PackageRowModel.From(package, isChecked));
+                }
+
+                groups.Add(group);
+            }
+
+            return groups;
         }
 
         /// <summary>
