@@ -32,6 +32,13 @@ echo   环境准备：升级已装软件 / 安装 Windows App Runtime / 更新 w
 echo   源里已下架的包会被自动跳过，不影响其余安装。
 echo   升级阶段会跳过 {{DEFERRED_ID}}：它一升级就可能中断代理，后面的导入会全部失败。
 echo.
+echo   [!] 「升级已装软件」升的是整机所有有更新的软件，不限于本清单：
+echo       可能耗时数十分钟、可能要求重启，也会改掉你当前在用的软件版本。
+echo       只想要清单里的软件，下一步提示时直接回车跳过即可。
+echo.
+echo   若中途 Ctrl+C 或断电中断，请手动补一次清理，否则该包会被永久钉住、以后升不了：
+echo     winget pin remove --id {{DEFERRED_ID}} --exact
+echo.
 pause
 
 echo   === 环境准备 [1/3] 升级本机所有已安装软件 ===
@@ -41,17 +48,54 @@ rem 唯一原生手段是「阻断性包钉」—— blocking pin 的包不会�
 rem 先探测该包是否已有包钉：有就不动（可能是你自己钉的，脚本无权替你撤销）。
 rem 脚本只在本次运行期间借用这个 pin，跑完立即移除，不留长期状态。
 rem ---------------------------------------------------------------------------
+rem 先探 pin 能力：winget pin 是 1.6 才有的子命令。更旧的版本上「临时钉住」根本不存在，
+rem 这时必须整步跳过——硬升会把 {{DEFERRED_ID}} 一起升掉，代理一断，后面导入全崩，
+rem 正好是本脚本最想避免的失败模式。宁可不升级，也不能把代理搞断。
+winget pin list --accept-source-agreements >nul 2>&1
+if not errorlevel 1 goto :pin_ok
+echo   [!] 当前 winget 不支持 pin（需 1.6+），已跳过「升级全部软件」这一步。
+echo       原因：无法临时钉住 {{DEFERRED_ID}}，它升级后可能中断代理，导致后面导入全部失败。
+echo       如需升级软件，请先更新 App Installer（应用安装程序）再重跑本脚本。
+goto :after_upgrade
+
+:pin_ok
+rem 已有包钉（可能是你自己钉的）→ 不动它，升级时它天然被 --all 跳过
 set "WP_TEMP_PIN="
+set "WP_HAS_PIN="
 winget pin list --accept-source-agreements 2>nul | findstr /i /c:"{{DEFERRED_ID}}" >nul
-if errorlevel 1 (
-  set "WP_TEMP_PIN=1"
-  winget pin add --id {{DEFERRED_ID}} --exact --blocking --accept-source-agreements >nul 2>&1
-)
+if not errorlevel 1 set "WP_HAS_PIN=1"
+if defined WP_HAS_PIN goto :pin_ready
+rem 没有包钉 → 临时钉一个。钉失败绝不能硬升：那正是「代理被升断」的现场
+set "WP_TEMP_PIN=1"
+winget pin add --id {{DEFERRED_ID}} --exact --blocking --accept-source-agreements >nul 2>&1
+if not errorlevel 1 goto :pin_ready
+set "WP_TEMP_PIN="
+echo   [!] 临时包钉失败，已跳过「升级全部软件」这一步。
+echo       原因：没能钉住 {{DEFERRED_ID}}，硬升可能中断代理，导致后面导入全部失败。
+echo       可先手动执行 winget pin add --id {{DEFERRED_ID}} --exact --blocking 再重跑本脚本。
+goto :skip_upgrade
+
+:pin_ready
+rem 确认：这一步升的是整机所有软件，破坏面远大于「恢复清单」，所以要显式点头。
+rem 输入先剥掉引号，避免用户敲进 " 把下面 if 的引号配对打乱（& 落在引号内本就按字面处理）。
+set "WP_CONFIRM="
+set /p "WP_CONFIRM=  确认升级整机所有软件？[Y=升级 / 直接回车=跳过] "
+set "WP_CONFIRM=%WP_CONFIRM:"=%"
+if /i "%WP_CONFIRM%"=="Y" goto :do_upgrade
+echo   [i] 已跳过「升级全部软件」，直接进入下一步。
+goto :skip_upgrade
+
+:do_upgrade
 winget upgrade --all
+
+:skip_upgrade
+rem 三条路径都汇到这里：升级完 / 用户跳过 / 钉不住而跳过；临时包钉一律撤销，不留长期状态
 if defined WP_TEMP_PIN (
   winget pin remove --id {{DEFERRED_ID}} --exact >nul 2>&1
   set "WP_TEMP_PIN="
 )
+
+:after_upgrade
 echo.
 echo   === 环境准备 [2/3] 安装 Windows App Runtime 1.8 ===
 winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget
@@ -66,6 +110,16 @@ echo.
 echo   环境准备完成，开始导入清单（{{DEFERRED_ID}} 排在最后导入）。
 
 winget import -i "%~dp0{{JSON_NAME}}" --accept-package-agreements --accept-source-agreements --ignore-unavailable
+if errorlevel 1 (
+  echo.
+  echo   ----------------------------------------
+  echo   [x] 导入未全部成功（详见上方 winget 输出）。
+  echo       常见原因：网络不通、源同步失败、msstore 包未登录商店账号、包已下架。
+  echo       已装好的软件不受影响；环境修好后可重跑本脚本，已装的会自动跳过。
+  echo.
+  pause
+  exit /b 1
+)
 
 echo.
 echo   ----------------------------------------

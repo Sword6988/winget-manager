@@ -844,7 +844,8 @@ namespace WingetManagerWpf.SelfTest
 
             int add = text.IndexOf("winget pin add", StringComparison.Ordinal);
             int upgrade = text.IndexOf("winget upgrade --all", StringComparison.Ordinal);
-            int remove = text.IndexOf("winget pin remove", StringComparison.Ordinal);
+            // LastIndexOf：开场提示里也有一句「请手动执行 winget pin remove …」，那不是真清理
+            int remove = text.LastIndexOf("winget pin remove", StringComparison.Ordinal);
             True(add >= 0, "存在 pin add");
             True(upgrade > add, "pin add 在 upgrade --all 之前");
             True(remove > upgrade, "pin remove 在 upgrade --all 之后");
@@ -866,6 +867,28 @@ namespace WingetManagerWpf.SelfTest
             // 注意匹配的是命令行 `winget import -i`，不是第 30 行那句面向用户的说明文字
             True(text.IndexOf("winget import -i", StringComparison.Ordinal) > check,
                  "errorlevel 检查在 import 之前（提示完继续导入）");
+
+            // 旧版 winget（pin 是 1.6 才有的子命令）下必须整步跳过升级：
+            // 钉不住就硬升 = 把代理升断 = 后面导入全崩，正是脚本最该防的失败模式。
+            int upg = text.IndexOf("winget upgrade --all", StringComparison.Ordinal);
+            int skipOld = text.IndexOf("goto :after_upgrade", StringComparison.Ordinal);
+            True(text.Contains("if not errorlevel 1 goto :pin_ok"), "先探测 pin 能力，不支持则跳步");
+            True(skipOld > 0 && text.IndexOf("\r\n:after_upgrade", StringComparison.Ordinal) > upg,
+                 "跳转目标在 upgrade --all 之后（真的跳过了，不是空跳）");
+            True(text.Contains("if not errorlevel 1 goto :pin_ready"),
+                 "pin add 失败也跳过升级（钉不住就别升）");
+
+            // 整机升级的破坏面远大于「恢复清单」，必须有显式 Y 确认，且在 upgrade 之前
+            int confirm = text.IndexOf("set /p \"WP_CONFIRM=", StringComparison.Ordinal);
+            True(confirm > 0, "整机升级前有交互确认");
+            True(text.Contains("if /i \"%WP_CONFIRM%\"==\"Y\" goto :do_upgrade"), "只有 Y 才继续升级");
+            True(confirm < upg, "确认在 upgrade --all 之前");
+
+            // import 失败必须可见并非零退出（原版无论成败都打印「执行结束」）
+            int imp = text.IndexOf("winget import -i", StringComparison.Ordinal);
+            True(text.IndexOf("导入未全部成功", StringComparison.Ordinal) > imp, "import 失败有明确提示");
+            True(text.LastIndexOf("exit /b 1", StringComparison.Ordinal) > imp,
+                 "import 失败以非零码退出（前面 winget 缺失那处 exit /b 1 不算）");
         }
 
         /// <summary>
