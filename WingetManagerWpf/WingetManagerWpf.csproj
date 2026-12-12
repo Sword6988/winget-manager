@@ -158,6 +158,7 @@
     <Compile Include="Models\NavigationRequest.cs" />
     <Compile Include="Models\Package.cs" />
     <Compile Include="Models\RawPackage.cs" />
+    <Compile Include="Services\AppServices.cs" />
     <Compile Include="Services\CommandResult.cs" />
     <Compile Include="Services\ExportCoordinator.cs" />
     <Compile Include="Services\ExportProfiles.cs" />
@@ -170,7 +171,7 @@
     <Compile Include="Services\WingetTableParser.cs" />
     <Compile Include="ViewModels\GroupHeaderModel.cs" />
     <Compile Include="ViewModels\IBusyGate.cs" />
-    <Compile Include="ViewModels\IMainShell.cs" />
+    <Compile Include="ViewModels\IAppShell.cs" />
     <Compile Include="ViewModels\INavigationService.cs" />
     <Compile Include="ViewModels\IThemeService.cs" />
     <Compile Include="ViewModels\IUndoService.cs" />

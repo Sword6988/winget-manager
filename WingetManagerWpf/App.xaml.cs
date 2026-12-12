@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using WingetManagerWpf.Core;
+using WingetManagerWpf.Services;
 
 namespace WingetManagerWpf
 {
@@ -112,7 +113,10 @@ namespace WingetManagerWpf
             WingetManagerWpf.Views.MainWindow shell;
             try
             {
-                shell = new WingetManagerWpf.Views.MainWindow(cfg, _log);
+                // 组合根前移：服务在这里一次性建好（日志 → 存储 → 仓储 → 缓存 → 目录 → 扫描），
+                // 窗口只拿现成的用。建服务失败与建窗口失败同属打包/环境错误，一律记全量堆栈后退出。
+                AppServices services = AppServices.Create(cfg, _log);
+                shell = new WingetManagerWpf.Views.MainWindow(services);
             }
             catch (Exception ex)
             {

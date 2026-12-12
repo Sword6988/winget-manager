@@ -42,6 +42,12 @@ namespace WingetManagerWpf.Views
         private readonly MainViewModel _vm;
         private readonly ListPresenter _presenter = new ListPresenter();
 
+        /// <summary>
+        /// 本窗口使用的服务集合。页面与对话框从这里取依赖，不再各自 <c>new</c> 一套，
+        /// 保证「一个进程一份日志 / 一份缓存 / 一份勾选」。
+        /// </summary>
+        public AppServices Services { get; private set; }
+
         // ── 计时器 ──
         private readonly DispatcherTimer _scanTimer;
         private readonly DispatcherTimer _flashTimer;
@@ -83,10 +89,39 @@ namespace WingetManagerWpf.Views
         private bool _firstScanStarted;
         private DateTime _scanStartedUtc;
 
+        /// <summary>
+        /// 兼容入口：把「自己建一套服务」的老行为保留下来（旧调用点、手工调试都能用），
+        /// 内部直接把活交给 <see cref="AppServices"/>，不再重复一遍依赖顺序。
+        /// </summary>
         public MainWindow(AppConfig config, AppLogger log)
+            : this(AppServices.Create(config, log))
         {
-            _config = config ?? AppConfig.CreateDefault();
-            _log = log;
+        }
+
+        /// <summary>
+        /// 正式入口：服务由 <see cref="AppServices"/> 在 <c>App.OnStartup</c> 里建好再传进来。
+        /// <para>
+        /// 这样窗口不再兼任组合根：同一套服务可以被页面、自测替身复用，
+        /// 而窗口只负责「布局与外观、事件转译、Dispatcher 调度、系统对话框」四件事。
+        /// </para>
+        /// </summary>
+        public MainWindow(AppServices services)
+        {
+            if (services == null)
+            {
+                throw new ArgumentNullException("services");
+            }
+
+            _config = services.Config;
+            _log = services.Log;
+            _settingsStore = services.SettingsStore;
+            _settings = services.Settings;
+            _selectionStore = services.SelectionStore;
+            _repo = services.Repository;
+            _cache = services.Cache;
+            _catalog = services.Catalog;
+            _scan = services.Scan;
+            Services = services;
 
             InitializeComponent();
 
@@ -96,15 +131,6 @@ namespace WingetManagerWpf.Views
             {
                 _log.LogEmitted += OnLogEmitted;
             }
-
-            _settingsStore = new SettingsStore(AppPaths.SettingsFile, _log);
-            _settings = _settingsStore.Load();
-            _selectionStore = new SelectionStore(AppPaths.SelectionFile, _log);
-            _repo = new WingetRepository(_config, _log);
-            // 元数据判定缓存的有效期来自配置（WPM_META_TTL_DAYS，默认 90 天，0 = 永不过期）
-            _cache = new RuntimeCache(AppPaths.MetadataCacheFile, _log, _config.MetadataTtlDays);
-            _catalog = new PackageCatalog(_config, _repo, _cache, _log);
-            _scan = new ScanService(_catalog, _repo, _log);
 
             _vm = new MainViewModel(_log, _repo, _catalog, _cache, _scan, _selectionStore, _settings, this);
             _vm.CountsInvalidated += OnCountsInvalidated;
