@@ -169,6 +169,29 @@ namespace WingetManagerWpf.Services
         }
 
         /// <summary>
+        /// 清空全部缓存并落盘（设置与诊断页的「清理缓存」）。
+        /// <para>
+        /// 只清条目、**不删文件**：保留一份空的 <c>{"schema":1,"entries":{}}</c>，
+        /// 这样下次读取走正常路径，诊断页也不会把「文件突然消失」误报成缓存损坏。
+        /// </para>
+        /// </summary>
+        /// <returns>清理前的条目数。</returns>
+        public int Clear()
+        {
+            int removed;
+            lock (_sync)
+            {
+                removed = _ordered.Count;
+                _map.Clear();
+                _ordered.Clear();
+                _dirty = true;
+            }
+
+            FlushToDisk();
+            return removed;
+        }
+
+        /// <summary>
         /// 把当前字典写盘（锁外执行）。返回时保证「调用那一刻之前的所有 Put 都已落盘」。
         /// <para>
         /// 循环的意义：写盘期间可能又有 Put 把 <c>_dirty</c> 置回来，那就再写一次。

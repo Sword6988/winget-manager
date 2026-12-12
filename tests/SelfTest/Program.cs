@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -119,6 +120,17 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T51 兜底切列时名称里的双空格不再把名称切碎（P2-23）", CaseGapParseKeepsDoubleSpaceName);
             RunCase("T52 SystemTools 的 taskkill / explorer 必须是存在的绝对路径（P0-3a）", CaseSystemToolsPaths);
             RunCase("T53 原子写目标被 FileShare.None 占用时抛受控 IOException 且不留 .tmp（P1-11）", CaseAtomicFileLockedTarget);
+
+            // ── S0 底座件（v7 UI 重构第一阶段：只加 WPF-free 逻辑底座，不动旧行为） ──
+            RunCase("T54 ExportCoordinator 成功事务：三产物全部提交、Files 齐全", CaseExportCoordinatorSuccess);
+            RunCase("T55 ExportCoordinator commit 中途失败 → 回滚到导出前原字节（CommitFailedRolledBack）", CaseExportCoordinatorRollback);
+            RunCase("T56 ExportCoordinator 准备阶段失败 → StagingFailed 且不留 .tmp、不动目标", CaseExportCoordinatorStagingFailed);
+            RunCase("T57 RuntimeCache.Clear() 清空条目并落盘空 schema", CaseRuntimeCacheClear);
+            RunCase("T58 PackageRowModel 投影 + IsChecked 只在可重装行生效并通知", CasePackageRowModel);
+            RunCase("T59 GroupHeaderModel 计数文案 + Expanded 通知", CaseGroupHeaderModel);
+            RunCase("T60 UndoService 单快照：防御性拷贝、取走即失效", CaseUndoService);
+            RunCase("T61 NavigationStack 默认主页 / push / pop / 参数 / Reset", CaseNavigationStack);
+            RunCase("T62 BusyGate 幂等置位与 Changed 只在意值时触发", CaseBusyGate);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -2408,6 +2420,241 @@ namespace WingetManagerWpf.SelfTest
             }
 
             return null;
+        }
+
+        // ══════════════ S0 底座件用例（v7） ══════════════
+
+        /// <summary>T54：ExportCoordinator 成功路径 —— 三产物全部提交，旧文件被覆盖。</summary>
+        private static void CaseExportCoordinatorSuccess()
+        {
+            string dir = NewTempDir();
+            string json = Path.Combine(dir, "apps.json");
+            File.WriteAllBytes(json, Encoding.UTF8.GetBytes("OLD-JSON"));
+
+            var artifacts = new List<ExportArtifact>
+            {
+                new ExportArtifact(json, Encoding.UTF8.GetBytes("NEW-JSON")),
+                new ExportArtifact(Path.Combine(dir, "恢复-apps.bat"), Encoding.ASCII.GetBytes("NEW-BAT")),
+                new ExportArtifact(Path.Combine(dir, "uninstallable.html"), Encoding.UTF8.GetBytes("NEW-HTML"))
+            };
+
+            var coordinator = new ExportCoordinator();
+            ExportResult result = coordinator.WriteTransactional(artifacts);
+
+            Equal(ExportOutcome.Succeeded, result.Outcome, "四态 = Succeeded");
+            Equal(3, result.Files.Count, "Files = 3");
+            Equal("NEW-JSON", File.ReadAllText(json), "旧文件被覆盖为新内容");
+            Equal("NEW-BAT", File.ReadAllText(Path.Combine(dir, "恢复-apps.bat")), "bat 落盘");
+            True(Directory.GetFiles(dir, "*.tmp").Length == 0, "无 .tmp 残留");
+        }
+
+        /// <summary>T55：commit 中途失败 → 已提交文件被写回导出前原字节（CommitFailedRolledBack）。</summary>
+        private static void CaseExportCoordinatorRollback()
+        {
+            string dir = NewTempDir();
+            string json = Path.Combine(dir, "apps.json");
+            File.WriteAllBytes(json, Encoding.UTF8.GetBytes("ORIGINAL"));
+
+            // 第二个目标指向一个「已存在的目录」：commit 在该文件上必然失败
+            string blocked = Path.Combine(dir, "blocked");
+            Directory.CreateDirectory(blocked);
+
+            var artifacts = new List<ExportArtifact>
+            {
+                new ExportArtifact(json, Encoding.UTF8.GetBytes("NEW")),
+                new ExportArtifact(blocked, Encoding.UTF8.GetBytes("NOPE"))
+            };
+
+            var coordinator = new ExportCoordinator();
+            ExportResult result = coordinator.WriteTransactional(artifacts);
+
+            Equal(ExportOutcome.CommitFailedRolledBack, result.Outcome, "四态 = CommitFailedRolledBack");
+            Equal("ORIGINAL", File.ReadAllText(json), "已提交文件被写回导出前原字节");
+            True(Directory.Exists(blocked), "失败目标仍是原目录、未被破坏");
+            True(Directory.GetFiles(dir, "*.tmp").Length == 0, "无 .tmp 残留");
+            Equal(0, result.Files.Count, "失败后 Files 清空");
+        }
+
+        /// <summary>T56：prepare 阶段失败 → StagingFailed，目标一个都没动、无 .tmp 残留。</summary>
+        private static void CaseExportCoordinatorStagingFailed()
+        {
+            string dir = NewTempDir();
+            // 让第二个产物的「父目录」其实是一个文件 → 写临时文件必然失败
+            string blocker = Path.Combine(dir, "notadir");
+            File.WriteAllText(blocker, "x");
+
+            string first = Path.Combine(dir, "a.json");
+            string second = Path.Combine(blocker, "b.json"); // 父路径是文件
+
+            var artifacts = new List<ExportArtifact>
+            {
+                new ExportArtifact(first, Encoding.UTF8.GetBytes("A")),
+                new ExportArtifact(second, Encoding.UTF8.GetBytes("B"))
+            };
+
+            var coordinator = new ExportCoordinator();
+            ExportResult result = coordinator.WriteTransactional(artifacts);
+
+            Equal(ExportOutcome.StagingFailed, result.Outcome, "四态 = StagingFailed");
+            True(!File.Exists(first), "准备阶段失败不应提交任何目标");
+            True(Directory.GetFiles(dir, "*.tmp").Length == 0, "无 .tmp 残留");
+        }
+
+        /// <summary>T57：RuntimeCache.Clear() 清空条目并把空 schema 落盘。</summary>
+        private static void CaseRuntimeCacheClear()
+        {
+            string dir = NewTempDir();
+            string path = Path.Combine(dir, "metadata-cache.json");
+            var cache = new RuntimeCache(path, null);
+            cache.Put("a.b", true);
+            cache.Put("c.d", false);
+
+            Equal(2, cache.Count, "清理前 2 条");
+            Equal(2, cache.Clear(), "Clear 返回清理条数");
+            Equal(0, cache.Count, "清理后 0 条");
+
+            var reloaded = new RuntimeCache(path, null);
+            Equal(0, reloaded.Count, "重载后仍为空（空 entries 已落盘）");
+        }
+
+        /// <summary>T58：PackageRowModel 投影 + IsChecked 只在可重装行生效并通知。</summary>
+        private static void CasePackageRowModel()
+        {
+            var pkg = new Package
+            {
+                PackageIdentifier = "Google.Chrome",
+                Name = string.Empty,
+                Version = "126.0",
+                Source = "winget",
+                Reinstallable = true
+            };
+
+            PackageRowModel row = PackageRowModel.From(pkg, true);
+            Equal("google.chrome", row.Key, "Key 小写化（Package.Key 保证）");
+            Equal("Google.Chrome", row.DisplayName, "Name 为空回落包 ID");
+            True(row.IsChecked, "可重装行带出勾选态");
+            Equal(Groups.Software, row.Group, "可重装非运行库 = 软件组");
+
+            int changes = 0;
+            ((INotifyPropertyChanged)row).PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == "IsChecked")
+                {
+                    changes++;
+                }
+            };
+
+            row.IsChecked = false;
+            True(changes == 1, "IsChecked 变更通知一次");
+            row.IsChecked = false;
+            True(changes == 1, "同值不再通知");
+
+            var bad = new Package { PackageIdentifier = "ARP\\x", Reinstallable = false };
+            PackageRowModel badRow = PackageRowModel.From(bad, true);
+            True(!badRow.IsChecked, "不可重装行投影为未勾");
+            badRow.IsChecked = true;
+            True(!badRow.IsChecked, "不可重装行设置勾选被忽略");
+        }
+
+        /// <summary>T59：GroupHeaderModel 计数文案 + Expanded 通知。</summary>
+        private static void CaseGroupHeaderModel()
+        {
+            var header = new GroupHeaderModel(Groups.Software, 12, 3, true);
+            Equal("3/12", header.CountText, "可勾选组显示 已选/可选");
+            True(header.Selectable, "软件组可勾选");
+
+            int changes = 0;
+            ((INotifyPropertyChanged)header).PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == "Expanded")
+                {
+                    changes++;
+                }
+            };
+
+            header.Expanded = false;
+            True(changes == 1, "Expanded 变更通知");
+            header.Expanded = false;
+            True(changes == 1, "同值不通知");
+
+            header.UpdateCounts(5, 12);
+            Equal("5/12", header.CountText, "UpdateCounts 刷新 CountText");
+
+            var unsupported = new GroupHeaderModel(Groups.Unsupported, 7, 0, true);
+            True(!unsupported.Selectable, "winget 不支持组不可勾选");
+            Equal("7", unsupported.CountText, "不可勾选组只显示总数");
+        }
+
+        /// <summary>T60：UndoService 单快照 —— 防御性拷贝、取走即失效。</summary>
+        private static void CaseUndoService()
+        {
+            var service = new UndoService();
+            True(!service.CanUndo, "初始无可撤销");
+
+            var map = new Dictionary<string, bool>(StringComparer.Ordinal)
+            {
+                { "a", true },
+                { "b", false }
+            };
+            service.Capture(map, "取消勾选 1 项");
+            True(service.CanUndo, "捕获后可撤销");
+            Equal("取消勾选 1 项", service.PendingMessage, "保留消息");
+
+            // 防御性拷贝：捕获后再改原表，不影响快照
+            map["a"] = false;
+            map["c"] = true;
+
+            IDictionary<string, bool> taken;
+            string message;
+            True(service.TryTake(out taken, out message), "取走快照成功");
+            Equal(2, taken.Count, "快照是捕获时的 2 条");
+            True(taken["a"], "快照保留捕获时 a=true（未被后续改动污染）");
+            True(!taken.ContainsKey("c"), "快照不含捕获后新增的 c");
+            True(!service.CanUndo, "取走后不可再撤销");
+            True(!service.TryTake(out taken, out message), "再次取走失败");
+        }
+
+        /// <summary>T61：NavigationStack 默认主页 / push / pop / 参数 / Reset。</summary>
+        private static void CaseNavigationStack()
+        {
+            var nav = new NavigationStack();
+            Equal(NavigationDestination.Packages, nav.Current.Destination, "默认主页 = 软件清单");
+            True(!nav.CanGoBack, "栈底不可返回");
+
+            True(!nav.Navigate(new NavigationRequest(NavigationDestination.Packages)), "重复导航当前项返回 false");
+            True(nav.Navigate(new NavigationRequest(NavigationDestination.Export)), "切到导出中心");
+            Equal(NavigationDestination.Export, nav.Current.Destination, "当前 = 导出中心");
+            True(nav.CanGoBack, "可返回");
+
+            True(nav.Navigate(new NavigationRequest(NavigationDestination.Diagnostics, "log")), "带参数切到诊断");
+            Equal("log", nav.Current.Parameter, "参数保留");
+
+            True(nav.GoBack(), "返回上一页");
+            Equal(NavigationDestination.Export, nav.Current.Destination, "回到导出中心");
+            True(nav.GoBack(), "再返回");
+            Equal(NavigationDestination.Packages, nav.Current.Destination, "回到清单主页");
+            True(!nav.GoBack(), "栈底不可再返回");
+
+            nav.Reset(new NavigationRequest(NavigationDestination.Overview));
+            Equal(NavigationDestination.Overview, nav.Current.Destination, "Reset 后根为概览");
+            True(!nav.CanGoBack, "Reset 清空历史");
+        }
+
+        /// <summary>T62：BusyGate 幂等置位，Changed 只在意值时触发。</summary>
+        private static void CaseBusyGate()
+        {
+            var gate = new BusyGate();
+            Equal(false, gate.IsBusy, "初始不忙");
+
+            int changes = 0;
+            gate.Changed += (s, e) => changes++;
+
+            True(gate.SetBusy(true), "置忙返回 true");
+            True(gate.IsBusy, "已忙");
+            True(!gate.SetBusy(true), "重复置忙返回 false");
+            True(changes == 1, "Changed 只触发一次");
+            True(gate.SetBusy(false), "复位返回 true");
+            True(changes == 2, "复位再触发一次");
         }
 
         private static string NewTempDir()

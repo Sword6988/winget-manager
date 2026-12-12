@@ -2,6 +2,30 @@ using System.Collections.Generic;
 
 namespace WingetManagerWpf.Models
 {
+    /// <summary>
+    /// 落盘事务的四种终态（v7）。**只覆盖落盘阶段**（prepare / commit / rollback）；
+    /// 「内容生成失败」（如文件名 GBK 编不进）不进这四态，沿用
+    /// <see cref="ExportResult.RestoreScriptMissing"/> + <see cref="ExportResult.Warnings"/>，
+    /// 因为那是已实装的业务规则（零回归）。
+    /// </summary>
+    public enum ExportOutcome
+    {
+        /// <summary>未执行事务（旧 <c>WriteAll</c> 路径不设置它，保持默认即此值）。</summary>
+        NotAttempted = 0,
+
+        /// <summary>所有产物全部提交成功。</summary>
+        Succeeded = 1,
+
+        /// <summary>准备阶段（写临时文件 / 读原字节快照）失败，目标文件一个都没动。</summary>
+        StagingFailed = 2,
+
+        /// <summary>提交阶段中途失败，已提交的文件全部成功恢复到了导出前状态。</summary>
+        CommitFailedRolledBack = 3,
+
+        /// <summary>回滚本身失败：部分文件可能已改变（最高严重级，需人工检查）。</summary>
+        RollbackFailed = 4
+    }
+
     /// <summary>按来源统计可重装包（winget / msstore），用于导出后的提示。</summary>
     public sealed class SourceBreakdown
     {
@@ -35,8 +59,13 @@ namespace WingetManagerWpf.Models
         {
             Files = new List<string>();
             Warnings = new List<string>();
+            RollbackFailures = new List<string>();
             Breakdown = new SourceBreakdown();
             JsonPath = string.Empty;
+            FailureStage = string.Empty;
+            FailureReason = string.Empty;
+            OutputDirectory = string.Empty;
+            Outcome = ExportOutcome.NotAttempted;
         }
 
         public IList<string> Files { get; set; }
@@ -72,5 +101,26 @@ namespace WingetManagerWpf.Models
 
         /// <summary>apps.json 的完整路径（写入 settings 供下次默认值用）。</summary>
         public string JsonPath { get; set; }
+
+        /// <summary>
+        /// 落盘事务终态。旧 <c>WriteAll</c> 路径不设置它（保持 <see cref="ExportOutcome.NotAttempted"/>），
+        /// 因此既有行为零变化；新 <c>ExportCoordinator</c> 会写入四态之一。
+        /// </summary>
+        public ExportOutcome Outcome { get; set; }
+
+        /// <summary>失败发生的阶段："prepare" / "commit" / "rollback"（成功时为空串）。</summary>
+        public string FailureStage { get; set; }
+
+        /// <summary>失败原因（给用户看的一句中文，UI 直接展示）。</summary>
+        public string FailureReason { get; set; }
+
+        /// <summary>
+        /// 回滚自身失败的逐条说明（目标路径 + 原因）。仅当 <see cref="Outcome"/> 为
+        /// <see cref="ExportOutcome.RollbackFailed"/> 时非空；UI 据此提示「部分文件可能已改变，请检查」。
+        /// </summary>
+        public IList<string> RollbackFailures { get; }
+
+        /// <summary>导出目标所在目录（回滚失败时给「打开输出目录」用）。</summary>
+        public string OutputDirectory { get; set; }
     }
 }
