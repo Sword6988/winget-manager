@@ -51,12 +51,12 @@ namespace WingetManagerWpf.Core
         public const double PillHeight = 20;
         public const double VersionColumnWidth = 104;
 
-        // ── 日志面板 ──
+        // ── 旧版设置兼容字段（日志面板几何，界面上已无对应控件） ──
+        // 日志面板已移除，但 SettingsStore / AppSettings 仍用这三个值夹取并读回
+        // 旧版 settings.json 里的日志高度，删掉会破坏旧数据兼容。
         public const double LogMin = 90;
         public const double LogMax = 420;
         public const double LogDefault = 150;
-        /// <summary>收起时的卡片高度（只露标题行；与 LogPanelControl 的标题行同高）。</summary>
-        public const double LogCollapsed = 36;
 
         // ── 圆角 ──
         public const double CornerCard = 16;
@@ -72,5 +72,34 @@ namespace WingetManagerWpf.Core
         public const int PollMs = 200;
         public const int ScanTickMs = 100;
         public const int FirstScanDelayMs = 80;
+
+        // ── 取消 / 收尾等待（毫秒） ──
+        /// <summary>
+        /// 取消扫描后等待「后台 winget 进程确实退出」的上限。
+        /// <para>
+        /// 推导：杀进程的兜底链路是 ①轮询标志 <see cref="PollMs"/>=200 ②<see cref="ProcessRunner"/>
+        /// 先 <c>Kill()</c> 再等它自然退出（宽限 800ms）③等不到才起 <c>taskkill /F /T</c> 并等
+        /// 1500ms ④余量 100ms 吸收调度抖动 → 200 + 800 + 1500 + 100 = 2600。
+        /// </para>
+        /// <para>
+        /// 用法：窗口关闭 / 立刻重扫时**最多**等这么久，等不到就放弃等待。
+        /// 进程此刻已被 Kill，残留概率极低；绝不能因为「要等干净」而把 UI 无限期挂住。
+        /// </para>
+        /// </summary>
+        public const int ScanShutdownWaitMs = 2600;
+
+        // ── 元数据核查（毫秒） ──
+        /// <summary>
+        /// 富化期间列表重建的合并窗口：一批改判到达后先攒这么久再重建一次列表，
+        /// 避免连续几批把虚拟化列表打断成幻灯片。
+        /// </summary>
+        public const int EnrichCoalesceMs = 400;
+
+        /// <summary>
+        /// 两次 <c>winget show</c> 之间的呼吸间隔（**可取消**）。
+        /// winget 有全局互斥：串行紧贴着起进程会让「用户在界面上点扫描」的请求排队打架，
+        /// 200ms 足够让出互斥量，又不至于把 60 个包的核查拖到分钟级。
+        /// </summary>
+        public const int EnrichGapMs = 200;
     }
 }

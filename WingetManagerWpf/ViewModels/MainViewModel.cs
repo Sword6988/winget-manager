@@ -36,10 +36,17 @@ namespace WingetManagerWpf.ViewModels
     /// <summary>
     /// 主界面 ViewModel：扫描编排、筛选、勾选、计数、导出前置检查、日志。
     /// <para>
-    /// 硬约束：本文件**只 using System / System.Threading / System.Threading.Tasks**，
-    /// 不碰任何 <c>System.Windows*</c>。所有「需要窗口才能做的事」（弹框、剪贴板、
-    /// Dispatcher 调度、计时器）都通过 <see cref="IMainShell"/> 回调出去。
-    /// 这样 QA 可以用控制台工程链接 ViewModels + Core + Services 直接跑逻辑自测。
+    /// 硬约束：本文件的 using 只有 <c>System</c> / <c>System.Collections.Generic</c> /
+    /// <c>System.Threading</c> / <c>System.Threading.Tasks</c>，加上本项目自己的
+    /// <c>Core</c> / <c>Models</c> / <c>Services</c> 三层；**一行 <c>System.Windows*</c> 都没有**。
+    /// 所有「需要窗口才能做的事」（弹框、剪贴板、Dispatcher 调度、计时器）都通过
+    /// <see cref="IMainShell"/> 回调出去。这样 QA 的控制台自测工程（tests/SelfTest）
+    /// 可以把 ViewModels + Core + Services 以源码级链接进来直接跑逻辑自测。
+    /// </para>
+    /// <para>
+    /// 注意区分：分层纪律约束的是「不引用 WPF 程序集 / WPF 类型」，
+    /// 不是「不引用本仓库其它层」。引用 Core 的文案常量、Metrics 的时间常量、
+    /// Models 的实体是设计内的正常依赖。
     /// </para>
     /// </summary>
     public sealed class MainViewModel : ObservableObject
@@ -65,8 +72,10 @@ namespace WingetManagerWpf.ViewModels
 
         // ── 筛选 ──
         private string _activeCategory = string.Empty;
-        private bool _onlySelected;
         private string _searchText = string.Empty;
+
+        /// <summary>视图三态（全部 / 已选 / 未选）。可见集合的唯一开关，见 <see cref="VisibilityQuery"/>。</summary>
+        private PackageViewMode _viewMode = PackageViewMode.All;
 
         // ── 计数 ──
         private int _totalCount;
@@ -90,11 +99,43 @@ namespace WingetManagerWpf.ViewModels
         private CancellationTokenSource _enrichCts;
         private int _enrichChanged;
 
+        /// <summary>
+        /// 本轮扫描的启动时刻。用于把「双击扫描」的第二下识别成误触：
+        /// 双击时第一下进扫描态、第二下会被当成「取消扫描」，刚起的那轮扫描立刻被掐掉。
+        /// </summary>
+        private DateTime _scanStartedUtc = DateTime.MinValue;
+
+        /// <summary>扫描启动后的「取消免疫」窗口（毫秒）。窗口内的取消请求只提示、不取消。</summary>
+        private const int ScanCancelGuardMs = 800;
+
+        /// <summary>
+        /// 富化路径上一次真正请求重建的时刻（<see cref="Environment.TickCount"/>）。
+        /// 富化每 5 条一批、一批一个回调，每批都整表重建会让核查期间界面持续抖动，
+        /// 所以这条路径按 <see cref="Metrics.EnrichCoalesceMs"/> 合并（详见 RequestEnrichRelayout）。
+        /// </summary>
+        private int _lastEnrichRelayoutTick;
+
         // ── 勾选落盘的防抖 ──
         private readonly object _saveSync = new object();
         private Timer _saveTimer;
         private bool _saveDirty;
         private Dictionary<string, bool> _saveSnapshot;
+
+        /// <summary>
+        /// 落盘闸门：0 = 空闲，1 = 有线程正在写 selection.json。
+        /// 计时器线程与 UI 线程都会调 <see cref="FlushSelection"/>，两条链同时
+        /// <c>File.Replace</c> 同一目标时，后到的那次会退化成非原子的 <c>File.Copy</c>。
+        /// </summary>
+        private int _saveGate;
+
+        /// <summary>持闸线程 Id。只用于识别「同线程重入」，不做锁语义。</summary>
+        private int _saveGateThread;
+
+        /// <summary>等别的线程把文件写完的上限（毫秒）。关窗时不能无限等。</summary>
+        private const int SaveGateWaitMs = 2000;
+
+        /// <summary>一次落盘最多补写几轮（保存期间又变脏就再写一遍）。</summary>
+        private const int SaveFlushMaxPasses = 4;
 
         /// <summary>计数/状态变了但不需要重建列表时触发（勾选一个行只更新胶囊与底栏）。</summary>
         public event Action CountsInvalidated;
@@ -189,19 +230,32 @@ namespace WingetManagerWpf.ViewModels
             get { return _activeCategory; }
         }
 
-        public bool OnlySelected
+        /// <summary>
+        /// 视图三态（全部 / 已选 / 未选）。它是可见集合的一部分，所以每次变化都要重算计数并重建列表。
+        /// <para>
+        /// v2 时代这里是一个 <c>OnlySelected</c> 布尔开关，只被「清空筛选」置 false、
+        /// 从来没有代码把它置 true —— 也就是说它是一段永远为 false 的死状态，
+        /// 而真正的「三态」藏在 View 的私有字段里，两份状态各筛各的（这就是
+        /// 「切到已选视图后全选会把没显示的行也勾上」的根因）。现在只有这一份。
+        /// </para>
+        /// </summary>
+        public PackageViewMode ViewMode
         {
-            get { return _onlySelected; }
+            get { return _viewMode; }
             set
             {
-                if (!SetProperty(ref _onlySelected, value, "OnlySelected"))
+                if (_viewMode == value)
                 {
                     return;
                 }
 
-                // 「仅看已选」直接改变可见集合，必须重建；状态文案也要跟着变
+                _viewMode = value;
+                OnPropertyChanged("ViewMode");
+
+                // 可见集合变了：行数、空态、底栏文案、统计胶囊全部跟着变
                 RefreshMatched();
                 RefreshStatus();
+                RaiseCountsInvalidated();
                 RequestRelayout();
             }
         }
@@ -415,6 +469,7 @@ namespace WingetManagerWpf.ViewModels
 
             _elapsedSeconds = 0;
             ClearStatusOverride();
+            _scanStartedUtc = DateTime.UtcNow;
             SetState(ViewState.Scanning);
             if (_log != null)
             {
@@ -478,6 +533,19 @@ namespace WingetManagerWpf.ViewModels
             CancellationTokenSource cts = _scanCts;
             if (!_scanRunning || cts == null)
             {
+                return;
+            }
+
+            // 双击「扫描」的典型轨迹：第一下进扫描态（按钮立刻变成「取消扫描」），
+            // 第二下落在同一个位置上，于是刚起的扫描被自己掐掉 —— 用户看到的是「点了没反应」。
+            // 启动后 ScanCancelGuardMs 内的取消请求一律按误触处理：只提示，不取消。
+            if ((DateTime.UtcNow - _scanStartedUtc).TotalMilliseconds < ScanCancelGuardMs)
+            {
+                if (_shell != null)
+                {
+                    _shell.Flash(Strings.FlashScanPending);
+                }
+
                 return;
             }
 
@@ -649,6 +717,10 @@ namespace WingetManagerWpf.ViewModels
 
             _enrichChanged = 0;
 
+            // 把「上一次富化重建」的时间戳拨到窗口之前：第一批结果必须立刻画出来，
+            // 否则用户会先看到一轮「清单还是旧的、胶囊数字却变了」的中间态。
+            _lastEnrichRelayoutTick = unchecked(Environment.TickCount - Metrics.EnrichCoalesceMs);
+
             // 每一轮核查持有**自己**的取消源，并把它随回调一起传下去。
             // 只用字段 _enrichCts 的话会出现这种错位：上一轮被取消后用户立刻重扫，
             // 新一轮已经把 _enrichCts 换成 B，而上一轮的「收尾」回调这时才到，
@@ -711,7 +783,7 @@ namespace WingetManagerWpf.ViewModels
                 RecomputeCounts();
                 RefreshMatched();
                 RefreshStatus();
-                RequestRelayout();
+                RequestEnrichRelayout();
             }
 
             if (!batch.IsFinal)
@@ -728,8 +800,21 @@ namespace WingetManagerWpf.ViewModels
                 else
                 {
                     _log.Info(Strings.LogEnrichDone(batch.Checked, batch.Promoted, batch.Kept, batch.Failed));
+
+                    // 被每轮上限（WPM_META_MAX）截断时必须补这一行：只打「核查完成：60 个」
+                    // 而不说「还有 200 个没动」，用户会以为全查完了，剩下的永远查不到。
+                    if (batch.Capped)
+                    {
+                        _log.Info(Strings.LogEnrichCapped(batch.Checked, batch.Checked + batch.Deferred));
+                    }
                 }
             }
+
+            // 富化收尾：无论期间被合并掉多少次，这里都必须真画一次。
+            // 少了这一发就会出现「数据已经改完了、画面还停在几批之前」，
+            // 而且不会自愈 —— 用户得手动勾一下才会重排。
+            _lastEnrichRelayoutTick = Environment.TickCount;
+            RequestRelayout();
 
             // 只释放「这一轮自己的」取消源：
             // 若 _enrichCts 已经指向新一轮（说明期间发生过重扫），就只释放 owner，
@@ -814,7 +899,7 @@ namespace WingetManagerWpf.ViewModels
             RequestRelayout();
         }
 
-        /// <summary>清除全部筛选（搜索词 + 分组 + 仅看已选）。</summary>
+        /// <summary>清除全部筛选（搜索词 + 分组 + 视图三态回到「全部」）。</summary>
         public void ClearFilters()
         {
             bool changed = false;
@@ -833,10 +918,12 @@ namespace WingetManagerWpf.ViewModels
                 changed = true;
             }
 
-            if (_onlySelected)
+            // 视图三态也是筛选的一部分（「空态」页上的「清除筛选」必须能回到全部），
+            // 但它不是「仅看已选」开关 —— 后者的死状态已在本轮删除。
+            if (_viewMode != PackageViewMode.All)
             {
-                _onlySelected = false;
-                OnPropertyChanged("OnlySelected");
+                _viewMode = PackageViewMode.All;
+                OnPropertyChanged("ViewMode");
                 changed = true;
             }
 
@@ -847,48 +934,49 @@ namespace WingetManagerWpf.ViewModels
 
             RefreshMatched();
             RefreshStatus();
+            RaiseCountsInvalidated();
             RequestRelayout();
         }
 
         /// <summary>是否有任何筛选条件（决定批量操作的范围与底栏文案）。</summary>
         public bool HasActiveFilters()
         {
-            return _onlySelected
+            return _viewMode != PackageViewMode.All
                    || _activeCategory.Length > 0
                    || (_searchText ?? string.Empty).Trim().Length > 0;
         }
 
-        /// <summary>当前可见的包（按分组/搜索/仅看已选过滤，未排序）。</summary>
+        /// <summary>
+        /// 生成当前可见集合的判定器。**所有**「当前可见行」的判断都从这里拿，
+        /// 不再各自拼一套条件（见 <see cref="VisibilityQuery"/> 的说明）。
+        /// </summary>
+        public VisibilityQuery BuildVisibilityQuery()
+        {
+            return BuildVisibilityQuery(_activeCategory);
+        }
+
+        /// <summary>
+        /// 生成指定分组的判定器（分组头计数/整组勾选用：分组由调用方指定，
+        /// 其余条件仍取当前搜索词与视图三态）。
+        /// </summary>
+        public VisibilityQuery BuildVisibilityQuery(string category)
+        {
+            return new VisibilityQuery(category, SearchQuery.Tokenize(_searchText), _viewMode, _checked);
+        }
+
+        /// <summary>当前可见的包（按分组/搜索/视图三态过滤，未排序）。</summary>
         public IList<Package> VisiblePackages()
         {
-            IList<SearchToken> tokens = SearchQuery.Tokenize(_searchText);
+            VisibilityQuery query = BuildVisibilityQuery();
             var result = new List<Package>();
 
             for (int i = 0; i < _packages.Count; i++)
             {
                 Package package = _packages[i];
-                if (package == null)
+                if (package != null && query.Matches(package))
                 {
-                    continue;
+                    result.Add(package);
                 }
-
-                if (_activeCategory.Length > 0
-                    && !string.Equals(Groups.GroupOf(package), _activeCategory, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (!SearchQuery.Matches(package, tokens))
-                {
-                    continue;
-                }
-
-                if (_onlySelected && !(package.Reinstallable && IsChecked(package.Key)))
-                {
-                    continue;
-                }
-
-                result.Add(package);
             }
 
             return result;
@@ -926,7 +1014,7 @@ namespace WingetManagerWpf.ViewModels
             // 而可见集合是否变化要看有没有筛选：有筛选时该行可能整体消失，必须重建
             RaiseCountsInvalidated();
 
-            if (_onlySelected || HasActiveFilters())
+            if (HasActiveFilters())
             {
                 RefreshMatched();
                 RequestRelayout();
@@ -998,7 +1086,14 @@ namespace WingetManagerWpf.ViewModels
             }
         }
 
-        /// <summary>分组头的「全选本组 / 全不选」。</summary>
+        /// <summary>
+        /// 分组头的「全选本组 / 全不选」。
+        /// <para>
+        /// 作用域与「分组头显示的可勾选数」必须一致：都走 <see cref="VisibilityQuery"/>
+        /// （分组 = 本组、其余条件取当前搜索词与视图三态）。否则搜索到 3 行时点「全选本组」
+        /// 会把组里 20 行全勾上，而组头还写着 3 —— 批量动作比屏幕上看到的大一圈最难解释。
+        /// </para>
+        /// </summary>
         public void SelectGroup(string group, bool select)
         {
             if (string.IsNullOrEmpty(group))
@@ -1006,6 +1101,7 @@ namespace WingetManagerWpf.ViewModels
                 return;
             }
 
+            VisibilityQuery query = BuildVisibilityQuery(group);
             int count = 0;
             for (int i = 0; i < _packages.Count; i++)
             {
@@ -1015,7 +1111,7 @@ namespace WingetManagerWpf.ViewModels
                     continue;
                 }
 
-                if (!string.Equals(Groups.GroupOf(package), group, StringComparison.Ordinal))
+                if (!query.Matches(package))
                 {
                     continue;
                 }
@@ -1155,32 +1251,126 @@ namespace WingetManagerWpf.ViewModels
             OnPropertyChanged("StatusText");
         }
 
-        /// <summary>立即把勾选表落盘（关闭窗口前调用，别等 300ms 防抖）。</summary>
+        /// <summary>
+        /// 立即把勾选表落盘（关闭窗口前调用，别等 300ms 防抖）。
+        /// <para>
+        /// 会**等**别的线程把手上那次写完再自己补一次：关窗后文件必须已经是最终内容，
+        /// 不能因为「计时器正好也在写」就把最后一次改动丢掉。
+        /// </para>
+        /// </summary>
         public void FlushSelection()
         {
-            Dictionary<string, bool> snapshot;
-            lock (_saveSync)
+            FlushSelectionCore(true);
+        }
+
+        /// <summary>
+        /// 落盘实现。<paramref name="waitForHolder"/> 为 false 时（防抖计时器线程）
+        /// 抢不到闸门就只置脏立刻返回，交给持闸方接着写 —— 计时器线程不能在这儿耗着。
+        /// </summary>
+        private void FlushSelectionCore(bool waitForHolder)
+        {
+            if (!EnterSaveGate(waitForHolder))
             {
-                if (_saveTimer != null)
+                // 只置脏：持闸线程的循环会在写完后再取一次快照
+                lock (_saveSync)
                 {
-                    _saveTimer.Dispose();
-                    _saveTimer = null;
+                    _saveDirty = true;
                 }
 
-                if (!_saveDirty)
+                return;
+            }
+
+            try
+            {
+                // 保存期间勾选又变了就再写一遍（正常最多两轮）：
+                // 只写一轮的话「最后一次改动」会留在内存里等下一次事件
+                for (int pass = 0; pass < SaveFlushMaxPasses; pass++)
                 {
-                    return;
+                    Dictionary<string, bool> snapshot;
+                    lock (_saveSync)
+                    {
+                        if (_saveTimer != null)
+                        {
+                            _saveTimer.Dispose();
+                            _saveTimer = null;
+                        }
+
+                        if (!_saveDirty)
+                        {
+                            _saveSnapshot = null;
+                            return;
+                        }
+
+                        _saveDirty = false;
+                        snapshot = _saveSnapshot;
+                        _saveSnapshot = null;
+                    }
+
+                    if (snapshot == null || _selectionStore == null)
+                    {
+                        return;
+                    }
+
+                    _selectionStore.Save(snapshot);
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _saveGateThread, 0);
+                Interlocked.Exchange(ref _saveGate, 0);
+
+                // 补一发防抖：如果「脏」是在本方法最后一遍检查之后才被别的线程置上的，
+                // 上面那个循环不会再看它一眼 —— 不重新起表，最后一次改动要等到
+                // 用户下次点击才落盘。这里起表只是保险，正常情况下脏标记已经清掉了。
+                lock (_saveSync)
+                {
+                    if (_saveDirty && _saveTimer == null)
+                    {
+                        _saveTimer = new Timer(OnSaveTimer, null, Metrics.DebounceSaveMs, Timeout.Infinite);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 抢落盘闸门。<see cref="Interlocked.CompareExchange(ref int,int,int)"/> 保证
+        /// 任意时刻只有一个线程在 <c>File.Replace</c>；抢不到的线程按
+        /// <paramref name="waitForHolder"/> 决定「等一会儿再抢」还是「只置脏」。
+        /// </summary>
+        private bool EnterSaveGate(bool waitForHolder)
+        {
+            int self = Thread.CurrentThread.ManagedThreadId;
+            if (Interlocked.CompareExchange(ref _saveGate, 1, 0) == 0)
+            {
+                Interlocked.Exchange(ref _saveGateThread, self);
+                return true;
+            }
+
+            if (Volatile.Read(ref _saveGateThread) == self)
+            {
+                // 同线程重入（外层那一次会把脏标记一起收尾）：直接让外层负责
+                return false;
+            }
+
+            if (!waitForHolder)
+            {
+                return false;
+            }
+
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(SaveGateWaitMs);
+            while (Interlocked.CompareExchange(ref _saveGate, 1, 0) != 0)
+            {
+                if (DateTime.UtcNow >= deadline)
+                {
+                    // 等超时（写盘被磁盘卡死之类）：置脏后返回，等价于「稍后再写」
+                    return false;
                 }
 
-                _saveDirty = false;
-                snapshot = _saveSnapshot;
-                _saveSnapshot = null;
+                Thread.Sleep(2);
             }
 
-            if (snapshot != null && _selectionStore != null)
-            {
-                _selectionStore.Save(snapshot);
-            }
+            Interlocked.Exchange(ref _saveGateThread, self);
+            return true;
         }
 
         /// <summary>把所有计时器/取消源停掉（窗口关闭时调用）。</summary>
@@ -1289,6 +1479,36 @@ namespace WingetManagerWpf.ViewModels
             }
         }
 
+        /// <summary>
+        /// 富化回调专用的重建请求：按 <see cref="Metrics.EnrichCoalesceMs"/> 合并。
+        /// <para>
+        /// 富化每 <see cref="Metrics.EnrichBatch"/> 条一批、一批一个回调，而重建是
+        /// 「清空 <c>SectionsHost</c> + 每行新建一个控件」（95 行规模下几百次分配）。
+        /// 核查期间每批都重建 = 列表持续抖动十几轮。这里的合并**只作用于富化这一条路径**：
+        /// 距上次重建不足一个窗口的请求直接丢弃，下一批（或收尾的 IsFinal）再画；
+        /// 普通路径（勾选 / 搜索 / 折叠 / 视图切换）仍然立刻重建，延迟一点没变。
+        /// </para>
+        /// <para>
+        /// 为什么用时间戳而不是 DispatcherTimer：ViewModel 不允许碰 <c>System.Windows*</c>，
+        /// 而为了这件事新起一条 <c>System.Threading.Timer</c> 线程，等于用线程去抢
+        /// Dispatcher —— 代价比省下来的重建更大。时间戳比较在当前线程上是零成本的。
+        /// </para>
+        /// </summary>
+        private void RequestEnrichRelayout()
+        {
+            int now = Environment.TickCount;
+            int elapsed = unchecked(now - _lastEnrichRelayoutTick);
+
+            // elapsed < 0 说明 TickCount 刚好回绕（49.7 天）：按「窗口已过」处理
+            if (elapsed >= 0 && elapsed < Metrics.EnrichCoalesceMs)
+            {
+                return;
+            }
+
+            _lastEnrichRelayoutTick = now;
+            RequestRelayout();
+        }
+
         private void SetState(ViewState state)
         {
             _state = state;
@@ -1374,7 +1594,9 @@ namespace WingetManagerWpf.ViewModels
 
             if (HasActiveFilters())
             {
-                return Strings.StatusFiltered(_matchedCount, _totalCount, _onlySelected);
+                // 视图三态已经由分段器自身表达（「已选」胶囊处于选中态），
+                // 底栏不再追加「· 仅显示已勾选」——同一件事说两遍只会让底栏更长。
+                return Strings.StatusFiltered(_matchedCount, _totalCount);
             }
 
             return Strings.StatusIdle(SoftwareCount, _dependencyCount, _unsupportedCount);
@@ -1457,7 +1679,8 @@ namespace WingetManagerWpf.ViewModels
 
         private void OnSaveTimer(object state)
         {
-            FlushSelection();
+            // 计时器线程：抢不到闸门就置脏返回，绝不阻塞线程池等文件写完
+            FlushSelectionCore(false);
         }
     }
 }

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
     控件样式 —— v5「瑞士工作台」。
 
@@ -23,18 +23,6 @@
     </ResourceDictionary.MergedDictionaries>
 
     <!-- ══════════════════ 基础文本样式 ══════════════════ -->
-    <Style x:Key="Text.Body" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource FontFamily.Ui}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSize.Body}" />
-        <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
-    </Style>
-
-    <Style x:Key="Text.Aux" TargetType="TextBlock" BasedOn="{StaticResource Text.Body}">
-        <Setter Property="FontSize" Value="{StaticResource FontSize.Aux}" />
-        <Setter Property="Foreground" Value="{StaticResource Brush.Muted}" />
-    </Style>
-
     <!-- 分组标题 / 小节标题：比正文小半档但更重，读起来是「标签」而不是「内容」 -->
     <Style x:Key="Text.Section" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource FontFamily.Ui}" />
@@ -53,14 +41,6 @@
     </Style>
 
     <!-- 文字链接 -->
-    <Style x:Key="Text.Link" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource FontFamily.Ui}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSize.Chip}" />
-        <Setter Property="Foreground" Value="{StaticResource Brush.AccentDeep}" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-
     <!--
         键盘导航专用焦点环：内缩 1px，不覆盖控件自己的描边。
         WPF 的 FocusVisualStyle 只在键盘导航时显示，鼠标点击不显示。
@@ -157,46 +137,6 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{StaticResource Brush.Muted3}" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.Line}" />
-                            <Setter Property="Cursor" Value="Arrow" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="Button.Soft" TargetType="Button">
-        <Setter Property="Height" Value="32" />
-        <Setter Property="Padding" Value="12,0" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Inset}" />
-        <Setter Property="FontFamily" Value="{StaticResource FontFamily.Ui}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSize.Aux}" />
-        <Setter Property="Foreground" Value="{StaticResource Brush.Muted}" />
-        <Setter Property="Background" Value="{StaticResource Brush.ChipBg}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd"
-                            CornerRadius="{StaticResource Corner.Bar}"
-                            Background="{TemplateBinding Background}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          RecognizesAccessKey="True" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.AccentSoft}" />
-                            <Setter Property="Foreground" Value="{StaticResource Brush.AccentDeep}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.AccentLine}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{StaticResource Brush.Muted3}" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -658,22 +598,6 @@
     </Style>
 
     <!-- ══════════════════ 卡片容器 ══════════════════ -->
-    <Style x:Key="Border.Card" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource Brush.Card}" />
-        <Setter Property="BorderBrush" Value="{StaticResource Brush.Line}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Corner.Card}" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-    </Style>
-
-    <Style x:Key="Border.Glass" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource Brush.Glass}" />
-        <Setter Property="BorderBrush" Value="{StaticResource Brush.GlassBorder}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Corner.Card}" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-    </Style>
-
     <!-- ══════════════════ 分段器（命令条） ══════════════════ -->
     <!--
         轨道 + 白底胶囊：选中态是「一枚浮在凹槽里的实心块」，靠明度差与 1px 描边读出来。
@@ -828,93 +752,6 @@
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.AccentLine}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- ══════════════════ 旧版兼容样式（键名保留） ══════════════════ -->
-    <!-- v5 起「仅看已选」并入分段器、分组筛选改用 Button.Pill 的分段语言，
-         下面两个样式不再被主窗口引用，但保留定义：外部 XAML/未来页面仍可复用。 -->
-    <Style x:Key="Button.Pill" TargetType="ToggleButton">
-        <Setter Property="Height" Value="30" />
-        <Setter Property="Padding" Value="13,0" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Inset}" />
-        <Setter Property="FontFamily" Value="{StaticResource FontFamily.Ui}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSize.Small}" />
-        <Setter Property="Foreground" Value="{StaticResource Brush.Muted}" />
-        <Setter Property="Background" Value="{StaticResource Brush.Card}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Bd"
-                            CornerRadius="{StaticResource Corner.Pill}"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{StaticResource Brush.LineStrong}"
-                            BorderThickness="1"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.AccentLine}" />
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.AccentGradient}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="Transparent" />
-                            <Setter Property="Foreground" Value="#FFFFFFFF" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="Button.ToggleSoft" TargetType="ToggleButton">
-        <Setter Property="Height" Value="34" />
-        <Setter Property="Padding" Value="14,0" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing.Inset}" />
-        <Setter Property="FontFamily" Value="{StaticResource FontFamily.Ui}" />
-        <Setter Property="FontSize" Value="{StaticResource FontSize.Aux}" />
-        <Setter Property="Foreground" Value="{StaticResource Brush.Muted}" />
-        <Setter Property="Background" Value="{StaticResource Brush.Card}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Bd"
-                            CornerRadius="{StaticResource Corner.Bar}"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{StaticResource Brush.LineStrong}"
-                            BorderThickness="1"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.AccentLine}" />
-                            <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.AccentSoft}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.AccentLine}" />
-                            <Setter Property="Foreground" Value="{StaticResource Brush.AccentDeep}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{StaticResource Brush.Muted3}" />
-                            <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

@@ -48,7 +48,8 @@ namespace WingetManagerWpf.Views
         private int _errorCount;
         private bool _statusChromePending;
 
-        private ListViewMode _viewMode = ListViewMode.All;
+        // 视图三态的唯一真源在 ViewModel（_vm.ViewMode）：View 侧不再自己存一份，
+        // 否则「屏幕上的筛选」和「批量勾选用的筛选」迟早对不上（本轮修的就是这个）。
 
         /// <summary>撤销快照（勾选表副本）。null = 没有可撤销的操作。</summary>
         private Dictionary<string, bool> _undoSnapshot;
@@ -170,12 +171,12 @@ namespace WingetManagerWpf.Views
             ViewHost.Children.Clear();
             _viewButtons.Clear();
 
-            AddViewButton(ListViewMode.All, "全部");
-            AddViewButton(ListViewMode.Selected, "已选");
-            AddViewButton(ListViewMode.Unselected, "未选");
+            AddViewButton(PackageViewMode.All, "全部");
+            AddViewButton(PackageViewMode.Selected, "已选");
+            AddViewButton(PackageViewMode.Unselected, "未选");
         }
 
-        private void AddViewButton(ListViewMode mode, string label)
+        private void AddViewButton(PackageViewMode mode, string label)
         {
             var button = new ToggleButton();
 
@@ -188,13 +189,13 @@ namespace WingetManagerWpf.Views
             }
 
             button.Content = label;
-            button.Margin = new Thickness(mode == ListViewMode.All ? 0 : 1, 0, 0, 0);
+            button.Margin = new Thickness(mode == PackageViewMode.All ? 0 : 1, 0, 0, 0);
             button.VerticalAlignment = VerticalAlignment.Center;
-            button.ToolTip = mode == ListViewMode.Selected
+            button.ToolTip = mode == PackageViewMode.Selected
                 ? "只看已勾选的行"
-                : (mode == ListViewMode.Unselected ? "找出还没勾的（已全部勾完时为空）" : "显示全部行");
+                : (mode == PackageViewMode.Unselected ? "找出还没勾的（已全部勾完时为空）" : "显示全部行");
 
-            ListViewMode captured = mode;
+            PackageViewMode captured = mode;
             button.Click += delegate { SetView(captured); };
 
             ViewHost.Children.Add(button);
@@ -226,8 +227,9 @@ namespace WingetManagerWpf.Views
         {
             for (int i = 0; i < _viewButtons.Count; i++)
             {
-                var mode = (ListViewMode)i;
-                bool active = _viewMode == mode;
+                // 按钮顺序与枚举值一一对应（全部=0 / 已选=1 / 未选=2），见 PackageViewMode
+                var mode = (PackageViewMode)i;
+                bool active = _vm.ViewMode == mode;
                 if (_viewButtons[i].IsChecked != active)
                 {
                     _viewButtons[i].IsChecked = active;
@@ -238,76 +240,40 @@ namespace WingetManagerWpf.Views
         /// <summary>某个分组在当前「搜索 + 视图」范围内的行数。category 为空 = 全部。</summary>
         private int CountFacet(string category)
         {
-            IList<SearchToken> tokens = SearchQuery.Tokenize(_vm.SearchText);
+            VisibilityQuery query = _vm.BuildVisibilityQuery(category);
             IList<Package> packages = _vm.Packages;
             int count = 0;
 
             for (int i = 0; i < packages.Count; i++)
             {
                 Package package = packages[i];
-                if (package == null)
+                if (package != null && query.Matches(package))
                 {
-                    continue;
+                    count++;
                 }
-
-                if (category != null && category.Length > 0
-                    && !string.Equals(Groups.GroupOf(package), category, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (!SearchQuery.Matches(package, tokens))
-                {
-                    continue;
-                }
-
-                if (!PassesView(package))
-                {
-                    continue;
-                }
-
-                count++;
             }
 
             return count;
         }
 
-        /// <summary>当前视图是否包含该行（与 ListPresenter 的过滤规则一一对应）。</summary>
-        private bool PassesView(Package package)
-        {
-            if (package == null)
-            {
-                return false;
-            }
-
-            if (_viewMode == ListViewMode.All)
-            {
-                return true;
-            }
-
-            bool on = _vm.IsChecked(package.Key);
-            if (_viewMode == ListViewMode.Selected)
-            {
-                return package.Reinstallable && on;
-            }
-
-            return package.Reinstallable && !on;
-        }
-
         // ══════════════════════════ 视图三态 ══════════════════════════
 
-        private void SetView(ListViewMode mode)
+        /// <summary>
+        /// 切换视图三态。真源在 ViewModel：它一改就重算计数并请求重排，
+        /// View 这边只负责把分段器的选中态、计数与选择条跟上。
+        /// </summary>
+        private void SetView(PackageViewMode mode)
         {
-            if (_viewMode == mode)
+            if (_vm.ViewMode == mode)
             {
                 return;
             }
 
-            _viewMode = mode;
+            _vm.ViewMode = mode;
+
             UpdateViewSegments();
             UpdateSegments();
             UpdateSelectionBar();
-            ScheduleRelayout();
         }
 
         // ══════════════════════════ 浮动选择条 ══════════════════════════
@@ -355,39 +321,32 @@ namespace WingetManagerWpf.Views
             int visibleSelected = CountVisibleSelected();
             bool filtered = (_vm.SearchText ?? string.Empty).Trim().Length > 0
                             || _vm.ActiveCategory.Length > 0
-                            || _viewMode != ListViewMode.All;
+                            || _vm.ViewMode != PackageViewMode.All;
 
             SelectedSuffixText.Text = (filtered && visibleSelected < total)
                 ? "项将被导出 · 视图内 " + visibleSelected
                 : "项将被导出";
         }
 
+        /// <summary>当前视图内「已勾选且可重装」的行数（走同一套可见谓词）。</summary>
         private int CountVisibleSelected()
         {
-            IList<SearchToken> tokens = SearchQuery.Tokenize(_vm.SearchText);
+            VisibilityQuery query = _vm.BuildVisibilityQuery();
             IList<Package> packages = _vm.Packages;
             int count = 0;
 
             for (int i = 0; i < packages.Count; i++)
             {
                 Package package = packages[i];
-                if (package == null || !package.Reinstallable || !_vm.IsChecked(package.Key))
+                if (package == null || !package.Reinstallable || !query.Matches(package))
                 {
                     continue;
                 }
 
-                if (_vm.ActiveCategory.Length > 0
-                    && !string.Equals(Groups.GroupOf(package), _vm.ActiveCategory, StringComparison.Ordinal))
+                if (_vm.IsChecked(package.Key))
                 {
-                    continue;
+                    count++;
                 }
-
-                if (!SearchQuery.Matches(package, tokens) || !PassesView(package))
-                {
-                    continue;
-                }
-
-                count++;
             }
 
             return count;
@@ -593,24 +552,14 @@ namespace WingetManagerWpf.Views
         {
             BeginUndo("已反选当前视图");
 
-            IList<SearchToken> tokens = SearchQuery.Tokenize(_vm.SearchText);
+            // 作用域与「勾选当前视图全部」逐字一致：同一个可见谓词，同一个集合
+            VisibilityQuery query = _vm.BuildVisibilityQuery();
             IList<Package> packages = _vm.Packages;
 
             for (int i = 0; i < packages.Count; i++)
             {
                 Package package = packages[i];
-                if (package == null || !package.Reinstallable || !PassesView(package))
-                {
-                    continue;
-                }
-
-                if (_vm.ActiveCategory.Length > 0
-                    && !string.Equals(Groups.GroupOf(package), _vm.ActiveCategory, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (!SearchQuery.Matches(package, tokens))
+                if (package == null || !package.Reinstallable || !query.Matches(package))
                 {
                     continue;
                 }
@@ -636,7 +585,7 @@ namespace WingetManagerWpf.Views
                 // 是**一整条命令行**，不加引号会被 explorer 按空格拆成两个参数，结果要么
                 // 打开「文档」而不是目标目录，要么直接报错。
                 var startInfo = new ProcessStartInfo();
-                startInfo.FileName = "explorer.exe";
+                startInfo.FileName = SystemTools.Explorer;
                 startInfo.Arguments = "\"" + AppPaths.DataDir + "\"";
                 startInfo.UseShellExecute = true;
                 Process.Start(startInfo);
@@ -671,21 +620,16 @@ namespace WingetManagerWpf.Views
             {
                 LogBadgeButton.Visibility = Visibility.Visible;
                 LogBadgeButton.Content = errors > 0 ? errors + " 个错误" : warns + " 个警告";
-                LogBadgeButton.Foreground = LookupBrush(errors > 0 ? "Brush.Err" : "Brush.Warn", Brushes.DarkOrange);
-                LogBadgeButton.Background = LookupBrush("Brush.WarnBg", Brushes.LightYellow);
+                LogBadgeButton.Foreground = ThemeLookup.GetBrush(this, errors > 0 ? "Brush.Err" : "Brush.Warn", Brushes.DarkOrange);
+                LogBadgeButton.Background = ThemeLookup.GetBrush(this, "Brush.WarnBg", Brushes.LightYellow);
             }
             else
             {
                 LogBadgeButton.Visibility = Visibility.Collapsed;
             }
 
-            StatusDot.Fill = LookupBrush(errors > 0 ? "Brush.Err" : (warns > 0 ? "Brush.Warn" : "Brush.Muted3"), Brushes.Gray);
-        }
-
-        private Brush LookupBrush(string key, Brush fallback)
-        {
-            object resource = TryFindResource(key);
-            return resource as Brush ?? fallback;
+            StatusDot.Fill = ThemeLookup.GetBrush(
+                this, errors > 0 ? "Brush.Err" : (warns > 0 ? "Brush.Warn" : "Brush.Muted3"), Brushes.Gray);
         }
 
         /// <summary>开扫前清零计数（徽章口径 = 本轮扫描的警告/错误）。</summary>
@@ -784,7 +728,7 @@ namespace WingetManagerWpf.Views
                 try
                 {
                     var fallback = new ProcessStartInfo();
-                    fallback.FileName = "explorer.exe";
+                    fallback.FileName = SystemTools.Explorer;
                     fallback.Arguments = "/select,\"" + path + "\"";
                     fallback.UseShellExecute = true;
                     Process.Start(fallback);

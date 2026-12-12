@@ -72,6 +72,19 @@ namespace WingetManagerWpf.Services
 
         /// <summary>拿不到/解析不出、未写缓存的条数（下次扫描重试）。</summary>
         public int Failed { get; set; }
+
+        /// <summary>
+        /// 本轮因每轮上限（<see cref="AppConfig.MetaMaxPerRun"/>）被截断、留到下次的条数。
+        /// 0 表示没被截断（要么全查完了，要么本来就没有待核查项）。
+        /// </summary>
+        public int Deferred { get; set; }
+
+        /// <summary>
+        /// 本轮是否被上限截断。UI 据此把收尾日志换成
+        /// <see cref="Strings.LogEnrichCapped"/>，否则用户会把「核查完成：X 个」
+        /// 当成「全部查完了」。
+        /// </summary>
+        public bool Capped { get; set; }
     }
 
     /// <summary>
@@ -161,16 +174,25 @@ namespace WingetManagerWpf.Services
         /// </summary>
         public static Task EnrichAsync(IWingetRepository repo, RuntimeCache cache, IEnumerable<string> pendingIds,
                                        IDictionary<string, bool> keywordDeps, IProgress<MetadataBatch> progress,
-                                       ManualResetEventSlim scanGate, CancellationToken cancellationToken)
+                                       ManualResetEventSlim scanGate, CancellationToken cancellationToken,
+                                       int? maxPerRun = null)
         {
-            return EnrichAsync(repo, cache, pendingIds, null, keywordDeps, progress, scanGate, cancellationToken);
+            return EnrichAsync(repo, cache, pendingIds, null, keywordDeps, progress, scanGate, cancellationToken,
+                               maxPerRun);
         }
 
-        /// <summary>批量富化：每 5 条改判回报一批；扫描闸门置位时挂起让路；finally 里报收尾统计。</summary>
+        /// <summary>
+        /// 批量富化：每 5 条改判回报一批；扫描闸门置位时挂起让路；finally 里报收尾统计。
+        /// </summary>
+        /// <param name="maxPerRun">
+        /// 本轮最多发起多少次 <c>winget show</c>（0 = 不限制）。传 <c>null</c> 表示
+        /// 「按环境变量 <c>WPM_META_MAX</c>，缺失/非法回落 60」——这样既有调用点
+        /// （MainViewModel 手上没有 <see cref="AppConfig"/> 实例）不用改也能拿到默认上限。
+        /// </param>
         public static Task EnrichAsync(IWingetRepository repo, RuntimeCache cache, IEnumerable<string> pendingIds,
                                        IDictionary<string, string> names, IDictionary<string, bool> keywordDeps,
                                        IProgress<MetadataBatch> progress, ManualResetEventSlim scanGate,
-                                       CancellationToken cancellationToken)
+                                       CancellationToken cancellationToken, int? maxPerRun = null)
         {
             if (repo == null)
             {
@@ -184,20 +206,26 @@ namespace WingetManagerWpf.Services
             var keywordMap = keywordDeps == null ? new Dictionary<string, bool>(StringComparer.Ordinal)
                                                  : new Dictionary<string, bool>(keywordDeps, StringComparer.Ordinal);
 
+            // 上限在调用线程上一次性定下来：后台线程里再读环境变量会读到「当时的」值，
+            // 一轮核查中途换了判据最难解释（这个问题只在自测里出现，但改起来只要一行）
+            int limit = maxPerRun.HasValue ? maxPerRun.Value : AppConfig.ResolveMetaMaxPerRun();
+
             return Task.Run(
-                () => EnrichCore(repo, cache, pending, nameMap, keywordMap, progress, scanGate, cancellationToken),
+                () => EnrichCore(repo, cache, pending, nameMap, keywordMap, progress, scanGate, cancellationToken, limit),
                 cancellationToken);
         }
 
         private static void EnrichCore(IWingetRepository repo, RuntimeCache cache, List<string> pending,
                                        Dictionary<string, string> names, Dictionary<string, bool> keywordDeps,
                                        IProgress<MetadataBatch> progress, ManualResetEventSlim scanGate,
-                                       CancellationToken cancellationToken)
+                                       CancellationToken cancellationToken, int maxPerRun)
         {
             int checkedCount = 0;
             int promoted = 0;
             int kept = 0;
             int failed = 0;
+            int deferred = 0;
+            bool capped = false;
             bool canceled = false;
             var batch = new List<MetadataChange>();
 
@@ -221,6 +249,23 @@ namespace WingetManagerWpf.Services
                     if (cache != null && cache.Get(packageId).HasValue)
                     {
                         continue;
+                    }
+
+                    // 每轮上限：**统计的是实际发起的 show 次数**（不是循环到第几个包）。
+                    // 命中缓存的、空 ID 的都不计入，否则「命中缓存的包多」会让真正能查的名额被白白吃掉。
+                    if (maxPerRun > 0 && checkedCount >= maxPerRun)
+                    {
+                        capped = true;
+                        deferred = CountRemainingToProbe(pending, cache, i);
+                        break;
+                    }
+
+                    // 两条 show 之间留一个可取消的呼吸间隔：winget 有全局互斥，
+                    // 紧贴着连发会让用户点「扫描」的请求一直排在富化后面。
+                    if (checkedCount > 0 && cancellationToken.WaitHandle.WaitOne(Metrics.EnrichGapMs))
+                    {
+                        canceled = true;
+                        break;
                     }
 
                     string text;
@@ -276,7 +321,7 @@ namespace WingetManagerWpf.Services
                     batch.Add(new MetadataChange(packageId, name, signal.SignalWord, dep));
                     if (batch.Count >= BatchSize)
                     {
-                        Report(progress, batch, false, false, checkedCount, promoted, kept, failed);
+                        Report(progress, batch, false, false, checkedCount, promoted, kept, failed, false, 0);
                         batch = new List<MetadataChange>();
                     }
                 }
@@ -286,12 +331,40 @@ namespace WingetManagerWpf.Services
                 // 无论正常结束/取消/异常，都要把剩余批次与统计送出去，
                 // 否则 UI 永远等不到「核查完成」那行日志
                 Report(progress, batch, true, canceled || cancellationToken.IsCancellationRequested,
-                       checkedCount, promoted, kept, failed);
+                       checkedCount, promoted, kept, failed, capped, deferred);
             }
         }
 
+        /// <summary>
+        /// 从 <paramref name="from"/> 开始数「还需要真正发起 show」的条数（跳过空 ID 与已命中缓存的）。
+        /// 只用于把「本轮核查 X/Y」的 Y 说得准确一点 —— 拿循环剩余长度当 Y 会把一堆
+        /// 根本不需要查的包也算进去。
+        /// </summary>
+        private static int CountRemainingToProbe(List<string> pending, RuntimeCache cache, int from)
+        {
+            int count = 0;
+            for (int i = from; i < pending.Count; i++)
+            {
+                string packageId = pending[i];
+                if (string.IsNullOrEmpty(packageId))
+                {
+                    continue;
+                }
+
+                if (cache != null && cache.Get(packageId).HasValue)
+                {
+                    continue;
+                }
+
+                count++;
+            }
+
+            return count;
+        }
+
         private static void Report(IProgress<MetadataBatch> progress, List<MetadataChange> changes, bool isFinal,
-                                   bool canceled, int checkedCount, int promoted, int kept, int failed)
+                                   bool canceled, int checkedCount, int promoted, int kept, int failed,
+                                   bool capped, int deferred)
         {
             if (progress == null)
             {
@@ -306,7 +379,9 @@ namespace WingetManagerWpf.Services
                 Checked = checkedCount,
                 Promoted = promoted,
                 Kept = kept,
-                Failed = failed
+                Failed = failed,
+                Capped = capped,
+                Deferred = deferred
             };
 
             try

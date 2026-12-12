@@ -53,6 +53,15 @@ namespace WingetManagerWpf.Services
         private static readonly Regex VersionRegex = new Regex(
             @"^v?(\d+(?:\.\d+){1,3}(?:[-+][0-9A-Za-z.\-]+)?)", RegexOptions.CultureInvariant);
 
+        /// <summary>
+        /// 三张嵌入模板的逻辑名（= 文件名，见 csproj 的 <c>LogicalName</c>）。
+        /// 写成常量而不是散落的字符串字面量：名字同时也用作 <see cref="Templates.Fill"/>
+        /// 的「模板名」参数，模板改名/摘错时错误消息能直接指出是哪一张。
+        /// </summary>
+        private const string TemplateRestoreBat = "restore-bat.tmpl";
+        private const string TemplateUninstallable = "uninstallable.html.tmpl";
+        private const string TemplateUninstallableEmpty = "uninstallable-empty.html.tmpl";
+
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         /// <summary>
@@ -304,7 +313,8 @@ namespace WingetManagerWpf.Services
             {
                 // 空清单走独立模板：没有统计卡/导航/脚本，页面本来就没什么可交互的
                 return Templates.Fill(
-                    Templates.Get("uninstallable-empty.html.tmpl"),
+                    Templates.Get(TemplateUninstallableEmpty),
+                    TemplateUninstallableEmpty,
                     new Dictionary<string, string> { { "STAMP", HtmlText(stamp) } });
             }
 
@@ -313,7 +323,8 @@ namespace WingetManagerWpf.Services
             AppendHtmlSection(sections, "系统组件 / 运行库", deps, "一般由别的软件自动装进来，多数不用单独装；缺了对应软件会提示找不到 DLL。");
 
             return Templates.Fill(
-                Templates.Get("uninstallable.html.tmpl"),
+                Templates.Get(TemplateUninstallable),
+                TemplateUninstallable,
                 new Dictionary<string, string>
                 {
                     { "TOTAL", total.ToString(Inv) },
@@ -457,8 +468,14 @@ namespace WingetManagerWpf.Services
         /// <summary>
         /// 三产物落盘：apps.json → 恢复-&lt;stem&gt;.bat → 无法自动重装清单-&lt;stem&gt;.html。
         /// <para>
-        /// 失败策略：清单（json）失败向上抛（那是主产物）；bat / html 失败**只记日志不中断**
-        /// —— 少一个辅助文件也比整次导出白做要好。
+        /// 失败策略：清单（json）失败向上抛（那是主产物，掩盖它等于骗用户「已经导出了」）；
+        /// bat / html 失败**不中断**（少一个辅助文件也比整次导出白做要好），但**绝不静默** ——
+        /// <list type="bullet">
+        /// <item>bat 失败：<see cref="ExportResult.RestoreScriptMissing"/> = true
+        /// + 往 <see cref="ExportResult.Warnings"/> 加一条（调用方据此不再提示「双击 bat 一键恢复」）；</item>
+        /// <item>html 失败：只加 warning，不算 missing（清单与 bat 都还在，只是待装页面没了）；</item>
+        /// <item>两条路径都照旧写日志，日志与界面提示同源。</item>
+        /// </list>
         /// </para>
         /// <paramref name="log"/> 回调签名 <c>(level, text)</c>，level 取
         /// <see cref="LogInfo"/>/<see cref="LogFail"/>/<see cref="LogDone"/>/<see cref="LogSkip"/>。
@@ -486,6 +503,18 @@ namespace WingetManagerWpf.Services
             if (!string.IsNullOrEmpty(destDirectory))
             {
                 Directory.CreateDirectory(destDirectory);
+
+                // 顺手收拾上次崩溃留下的原子写临时文件（*.tmp，超过 24h 的）。
+                // 为什么必须在这里做：AtomicFile 的临时文件建在**目标所在目录**，而目标是
+                // 用户「更改…」里手选的，启动时根本枚举不到（那时还不知道用户要导到哪里），
+                // 所以导出这一刻是唯一能收的位置。
+                // 放在「建完目录、写任何产物之前」：先清干净再落盘，产出的文件列表里不会混进垃圾。
+                int cleaned = AtomicFile.CleanStaleTemp(destDirectory);
+                if (cleaned > 0)
+                {
+                    Report(log, LogInfo, "已清理导出目录里 " + cleaned.ToString(Inv)
+                                         + " 个上次未写完的临时文件。");
+                }
             }
 
             // 1) apps.json（主产物：失败必须让用户知道）
@@ -510,7 +539,11 @@ namespace WingetManagerWpf.Services
             }
             catch (Exception ex)
             {
+                // 三重反馈缺一不可：日志给排查、Warnings 给界面逐条展示、
+                // RestoreScriptMissing 让调用方知道「不能再吹双击一键恢复」
+                result.RestoreScriptMissing = true;
                 Report(log, LogFail, Strings.LogRestoreScriptFailedPrefix + ex.Message);
+                result.Warnings.Add(Strings.ExportRestoreScriptMissing + "：" + FailureReason(ex));
             }
 
             // 3) 无法自动重装清单（单文件 HTML，UTF-8 无 BOM；集合为空时跳过）
@@ -535,11 +568,30 @@ namespace WingetManagerWpf.Services
                 }
                 catch (Exception ex)
                 {
+                    // html 缺失不影响「一键恢复」，所以只提示不标记 missing ——
+                    // 但要如实说清楚「这份待装页面没了」，别让用户以为是自己没找到
                     Report(log, LogFail, Strings.LogUninstallListFailedPrefix + ex.Message);
+                    result.Warnings.Add(Strings.ExportUninstallListMissing + "：" + FailureReason(ex));
                 }
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 取「给人看的那一句」失败原因：<see cref="AppException.UserMessage"/> 优先
+        /// （例如「文件名里有 emoji…，请改用中文后重试」这种可操作的提示），
+        /// 其余异常退回 <see cref="Exception.Message"/>。
+        /// </summary>
+        private static string FailureReason(Exception ex)
+        {
+            var app = ex as AppException;
+            if (app != null && !string.IsNullOrEmpty(app.UserMessage))
+            {
+                return app.UserMessage;
+            }
+
+            return ex == null ? string.Empty : (ex.Message ?? string.Empty);
         }
 
         /// <summary>
@@ -629,13 +681,14 @@ namespace WingetManagerWpf.Services
                   + "可能要求先登录商店账号"
                 : "echo.";
 
-            return Templates.Fill(Templates.Get("restore-bat.tmpl"), new Dictionary<string, string>
-            {
-                { "JSON_NAME", name },
-                { "COUNT", count.ToString(Inv) },
-                { "MS_TIP", msTip },
-                { "DEFERRED_ID", DeferredImportId }
-            });
+            return Templates.Fill(Templates.Get(TemplateRestoreBat), TemplateRestoreBat,
+                new Dictionary<string, string>
+                {
+                    { "JSON_NAME", name },
+                    { "COUNT", count.ToString(Inv) },
+                    { "MS_TIP", msTip },
+                    { "DEFERRED_ID", DeferredImportId }
+                });
         }
 
         private static int CompareUninstallable(Package left, Package right)

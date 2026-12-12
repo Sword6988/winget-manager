@@ -394,40 +394,88 @@ namespace WingetManagerWpf.Core.Json
                 return (char)code;
             }
 
+            /// <summary>
+            /// 严格按 JSON 文法解析数字（<c>-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?</c>）。
+            /// <para>
+            /// 老实现是「一直往后吃 <c>+-.eE\d</c>，吃不动了再把整段丢给 TryParse」，
+            /// 于是 <c>+1</c>、<c>1.</c>、<c>1-2</c> 都能过第一关：<c>+1</c> 会被
+            /// <c>long.TryParse</c>（AllowLeadingSign）接受；<c>1-2</c> 更糟 —— 它把后面那个
+            /// <c>-2</c> 也吃进同一个数字里，看起来「解析成功了」，实际数据已经错位。
+            /// 数字是长在最容易出问题的地方（版本号、计数、TTL），静默错位比抛异常难查得多。
+            /// </para>
+            /// <para>
+            /// 现在改成逐段按文法消费，任何一段不合法立刻 <see cref="Error"/> ——
+            /// 对外语义不变（<see cref="TryParse"/> 仍然返回 false 而不抛）。
+            /// </para>
+            /// </summary>
             private JsonValue ParseNumber()
             {
                 int start = _index;
                 bool isFraction = false;
 
-                if (!AtEnd && (_text[_index] == '-' || _text[_index] == '+'))
+                // 可选负号：只能有一个，且必须在首位（JSON 不认 '+'）
+                if (!AtEnd && _text[_index] == '-')
                 {
                     _index++;
                 }
 
-                while (!AtEnd)
+                int intStart = _index;
+                while (!AtEnd && IsDigit(_text[_index]))
                 {
-                    char ch = _text[_index];
-                    if (ch >= '0' && ch <= '9')
+                    _index++;
+                }
+
+                if (_index == intStart)
+                {
+                    throw Error("数字格式不正确：缺整数部分");
+                }
+
+                // JSON 不允许前导零（"01" 非法）；"0" 与 "0.5" 合法
+                if (_text[intStart] == '0' && (_index - intStart) > 1)
+                {
+                    throw Error("数字格式不正确：整数部分不能有前导零");
+                }
+
+                // 小数部分：小数点后**必须**至少有一位数字
+                if (!AtEnd && _text[_index] == '.')
+                {
+                    isFraction = true;
+                    _index++;
+                    int fracStart = _index;
+                    while (!AtEnd && IsDigit(_text[_index]))
                     {
                         _index++;
-                        continue;
                     }
 
-                    if (ch == '.' || ch == 'e' || ch == 'E' || ch == '+' || ch == '-')
+                    if (_index == fracStart)
                     {
-                        isFraction = isFraction || ch == '.' || ch == 'e' || ch == 'E';
+                        throw Error("数字格式不正确：小数点后缺数字");
+                    }
+                }
+
+                // 指数部分：e/E 之后可选一个符号，然后**必须**至少有一位数字
+                if (!AtEnd && (_text[_index] == 'e' || _text[_index] == 'E'))
+                {
+                    isFraction = true;
+                    _index++;
+                    if (!AtEnd && (_text[_index] == '+' || _text[_index] == '-'))
+                    {
                         _index++;
-                        continue;
                     }
 
-                    break;
+                    int expStart = _index;
+                    while (!AtEnd && IsDigit(_text[_index]))
+                    {
+                        _index++;
+                    }
+
+                    if (_index == expStart)
+                    {
+                        throw Error("数字格式不正确：指数部分缺数字");
+                    }
                 }
 
                 string raw = _text.Substring(start, _index - start);
-                if (raw.Length == 0)
-                {
-                    throw Error("数字格式不正确");
-                }
 
                 if (!isFraction)
                 {
@@ -436,6 +484,9 @@ namespace WingetManagerWpf.Core.Json
                     {
                         return JsonValue.From(asLong);
                     }
+
+                    // 超出 long 范围（例如 12345678901234567890123）：退回 double，
+                    // 与原版 Python 的任意精度 int 相比会有精度损失，但至少不拒绝文件
                 }
 
                 double asDouble;
@@ -445,6 +496,12 @@ namespace WingetManagerWpf.Core.Json
                 }
 
                 throw Error("数字格式不正确：" + raw);
+            }
+
+            /// <summary>ASCII 数字判定（不用 <c>char.IsDigit</c>：它认全角/阿拉伯-印度数字，JSON 不认）。</summary>
+            private static bool IsDigit(char ch)
+            {
+                return ch >= '0' && ch <= '9';
             }
 
             private void ExpectLiteral(string literal)

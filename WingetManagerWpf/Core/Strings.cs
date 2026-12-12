@@ -25,15 +25,10 @@ namespace WingetManagerWpf.Core
 
         // ══════════════ 分组 / 标签 ══════════════
         public const string CategoryAll = "全部";
-        public const string TagNotReinstallable = "不可重装";
-        public const string TagDependency = "运行库";
 
         // ══════════════ 按钮 / 链接 ══════════════
         public const string ButtonScan = "重新扫描";
         public const string ButtonCancelScan = "取消扫描";
-        public const string ButtonOnlySelected = "仅看已选";
-        public const string ButtonSelectAll = "全选";
-        public const string ButtonSelectNone = "全不选";
         public const string ButtonInvert = "反选";
 
         /// <summary>浮动选择条上的「清空」：清空当前视图范围内的勾选（与 Ctrl+Shift+A 同一实现）。</summary>
@@ -41,20 +36,14 @@ namespace WingetManagerWpf.Core
 
         public const string ButtonExport = "导出配置";
         public const string ButtonClearFilters = "清除筛选";
-        public const string LinkSelectGroupAll = "全选本组";
-        public const string LinkSelectGroupNone = "全不选";
 
         // ══════════════ 日志面板 ══════════════
         public const string LogPanelTitle = "运行日志";
         public const string LogCollapse = "收起";
         public const string LogExpand = "展开";
-        public const string LogCopy = "复制";
-        public const string LogSave = "保存…";
-        public const string LogClear = "清空";
         public const string LogCopyTip = "复制全部日志到剪贴板，方便贴给别人排查";
         public const string LogSaveTip = "把日志另存为文本文件";
         public const string LogSaveDialogTitle = "保存日志";
-        public const string LogEmpty = "日志还是空的";
 
         // ══════════════ 副标题 / 底栏 ══════════════
         // v3.4：标题栏只讲「扫描状态」，数字交给状态条与分段器。
@@ -71,7 +60,6 @@ namespace WingetManagerWpf.Core
 
         private const string StatusScanningTemplate = "正在扫描 · 已用 {0}s · 点「取消扫描」可中断等待";
 
-        public const string StatusOnlySelectedSuffix = " · 仅显示已勾选";
         public const string StatusBoot = "正在扫描已安装软件…";
         public const string StatusScanFailed = "扫描失败";
         public const string StatusNoWinget = "未检测到 winget，无法扫描已安装软件";
@@ -94,12 +82,14 @@ namespace WingetManagerWpf.Core
                 Groups.Unsupported);
         }
 
-        /// <summary>底栏（有筛选）：筛选出 M / 共 N 项[ · 仅显示已勾选]</summary>
-        public static string StatusFiltered(int matched, int total, bool onlySelected)
+        /// <summary>
+        /// 底栏（有筛选）：筛选出 M / 共 N 项。
+        /// v3 起视图三态由分段器自身表达，底栏不再追加「· 仅显示已勾选」后缀。
+        /// </summary>
+        public static string StatusFiltered(int matched, int total)
         {
-            string text = string.Format(Inv, StatusFilteredTemplate,
+            return string.Format(Inv, StatusFilteredTemplate,
                 matched.ToString(Inv), total.ToString(Inv));
-            return onlySelected ? text + StatusOnlySelectedSuffix : text;
         }
 
         /// <summary>底栏（扫描中）：正在扫描 · 已用 X.Xs · 点「取消扫描」可中断等待</summary>
@@ -121,7 +111,6 @@ namespace WingetManagerWpf.Core
         public const string FlashScanningBusy = "扫描进行中，请点「取消扫描」中断";
         public const string FlashCancelled = "已取消扫描 · 稍候可重新扫描";
         public const string FlashScanPending = "上一轮扫描仍在收尾，请稍候";
-        public const string FlashDownloadLinkCopied = "下载地址已复制到剪贴板";
         public const string FlashExportNeedsSelection = "请先勾选需要保留的软件。";
 
         /// <summary>「已全选当前 N 项」/「已取消选中当前 N 项」。</summary>
@@ -165,8 +154,6 @@ namespace WingetManagerWpf.Core
         public const string EmptyNoResult = "未发现可重装的软件";
 
         public const string EmptyCategoryNoSoftware = "该分组下暂无可重装的软件";
-
-        public const string EmptyOnlySelected = "还没有勾选任何软件\n取消「仅看已选」可继续浏览并勾选";
 
         /// <summary>搜索无结果（未限定分组）。</summary>
         public static string EmptyNoSearchResult(string keyword)
@@ -272,6 +259,16 @@ namespace WingetManagerWpf.Core
                    + " 个（其中改判 " + changed.ToString(Inv) + " 个），未查完的下次扫描自动续上。";
         }
 
+        /// <summary>
+        /// 「本轮核查 {0}/{1}，剩余下次继续」——达到每轮上限（WPM_META_MAX）被截断时打这一行。
+        /// 不打这行的话，用户看到「核查完成：X 个」会以为全查完了，实际还有一大半没动。
+        /// </summary>
+        public static string LogEnrichCapped(int checkedCount, int pending)
+        {
+            return "本轮核查 " + checkedCount.ToString(Inv) + "/" + pending.ToString(Inv)
+                   + "，剩余下次继续（可用环境变量 WPM_META_MAX 调整每轮上限，0 表示不限）。";
+        }
+
         // ── 导出相关失败 ──
         public const string LogRestoreScriptFailedPrefix = "恢复脚本生成失败（清单已导出）：";
         public const string LogUninstallListFailedPrefix = "无法重装清单生成失败：";
@@ -352,8 +349,33 @@ namespace WingetManagerWpf.Core
         public const string ExportGbkUnsupported =
             "文件名里有 emoji 等 GBK 无法表示的字符，请改用中文/英文/数字后重试。";
 
+        /// <summary>
+        /// 导出结果里的警告：导出文件名含 GBK 无法表示的字符，所以恢复脚本 / 待装页面都生成不了。
+        /// 用 <see cref="ExportGbkUnsupported"/> 做原因会被拼重（后者已经是一句完整的话），
+        /// 所以这里单独一句，供 <c>ExportResult.Warnings</c> 直接展示。
+        /// </summary>
+        public const string ExportFilenameGbkInvalid =
+            "文件名含 GBK 无法表示的字符（emoji 等），恢复脚本与待装页面都无法生成";
+
+        /// <summary>导出结果里的警告：恢复脚本没生成（清单本身是好的，只是少了「双击一键恢复」）。</summary>
+        public const string ExportRestoreScriptMissing =
+            "恢复脚本未生成，重装系统后需手动执行 winget import -i";
+
+        /// <summary>导出结果里的警告：待装页面没生成（清单与恢复脚本不受影响）。</summary>
+        public const string ExportUninstallListMissing =
+            "无法自动重装清单未生成，重装时请自行记下那几个装不上的软件";
+
+        /// <summary>
+        /// 「模板 {0} 未提供占位符取值：{1}」——模板与代码的键名对不上时抛出，
+        /// 宁可这次导出失败，也不产出一个留着 <c>{{KEY}}</c> 的坏文件。
+        /// </summary>
+        public static string ExportTemplateMissingKeys(string templateName, string keys)
+        {
+            return "模板「" + (templateName ?? string.Empty) + "」缺少占位符取值："
+                   + (keys ?? string.Empty) + "，为避免生成不可用的文件已终止导出。";
+        }
+
         // ══════════════ 关于对话框 ══════════════
-        public const string AboutTitle = "Winget 软件管家";
         public const string AboutIntro =
             "清点本机已安装软件，把可自动重装的包导出为 winget 官方清单；重装系统后执行 winget import -i apps.json 即可批量恢复。";
 
@@ -365,9 +387,6 @@ namespace WingetManagerWpf.Core
         public const string AboutCopied = "已复制";
         public const string AboutOpenDataDir = "打开数据目录";
         public const string AboutClose = "关闭";
-        public const string AboutRowExportPath = "导出路径";
-        public const string AboutRowSelectionFile = "配置文件";
-        public const string AboutRowLogFile = "运行日志";
         public const string AboutLogNotCreated = "本次未产生";
 
         /// <summary>「版本 2.18.1 · WPF 桌面版」。</summary>
@@ -384,7 +403,6 @@ namespace WingetManagerWpf.Core
         public const string GuideOk = "知道了";
         public const string GuideStoreUri = "ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1";
         public const string GuideDownloadUrl = "https://github.com/microsoft/winget-cli/releases";
-        public const string GuideInstallerUrl = "https://aka.ms/getwinget";
 
         private const string GuideDetailTemplate =
             "winget 由微软「应用安装程序 / App Installer」提供。\n"

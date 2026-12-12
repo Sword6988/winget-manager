@@ -1,7 +1,6 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Windows;
-using System.Windows.Input;
 using WingetManagerWpf.Controls;
 using WingetManagerWpf.Core;
 
@@ -20,7 +19,10 @@ namespace WingetManagerWpf.Views
             InitializeComponent();
 
             Title = Strings.AboutWindowTitle;
-            VersionText.Text = Strings.AboutVersionLine();
+
+            // 外壳：大标题 = 应用名，副标题 = 版本号（原来这两行写在 XAML 的标题栏里）
+            Chrome.Title = Strings.WindowTitle;
+            Chrome.Subtitle = Strings.AboutVersionLine();
 
             // 便携模式要把「数据跟着 exe 走」讲清楚：用户可以整个文件夹拷走，
             // 也可以直接把 exe 删掉完成卸载（不留任何用户目录残留）。
@@ -46,10 +48,9 @@ namespace WingetManagerWpf.Views
             CopyDiagButton.Click += OnCopyDiagnostic;
             OpenDataDirButton.Click += OnOpenDataDir;
             OkButton.Click += delegate { Close(); };
-            CloseButton.Click += delegate { Close(); };
 
             // 首帧就把高度量准（SizeToContent=Manual），避免无边框透明窗先闪一帧错误高度
-            Loaded += delegate { DialogSizer.FitToContent(this, RootBorder); };
+            Loaded += delegate { DialogSizer.FitToContent(this, Chrome.Card); };
         }
 
         public static void ShowAbout(Window owner, string exportPath, string selectionPath, string logPath,
@@ -119,7 +120,7 @@ namespace WingetManagerWpf.Views
                 AppPaths.EnsureDataDir();
 
                 var startInfo = new ProcessStartInfo();
-                startInfo.FileName = "explorer.exe";
+                startInfo.FileName = SystemTools.Explorer;
                 // 目录可能还不存在（从未导出过）：explorer 会自己打开最近的可访问上级
                 startInfo.Arguments = "\"" + AppPaths.DataDir + "\"";
                 startInfo.UseShellExecute = true;
@@ -128,14 +129,6 @@ namespace WingetManagerWpf.Views
             catch (Exception)
             {
                 // 打不开资源管理器不该让「关于」框崩掉
-            }
-        }
-
-        private void OnDragArea(object sender, MouseButtonEventArgs e)
-        {
-            if (e.ButtonState == MouseButtonState.Pressed)
-            {
-                DragMove();
             }
         }
     }

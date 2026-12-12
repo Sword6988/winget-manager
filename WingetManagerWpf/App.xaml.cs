@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -49,11 +50,21 @@ namespace WingetManagerWpf
             _log.Info("Winget 软件管家 " + AppVersion.Version + " 启动（数据目录："
                       + AppPaths.DataDir + "）");
 
-            if (!AppPaths.DataDirWritable)
+            if (AppPaths.DataDirWritable)
+            {
+                CleanStaleTempFiles(AppPaths.DataDir);
+            }
+            else
             {
                 // 数据目录不可写不该让程序起不来：所有存储会自动退回内存态。
                 _log.Warn("数据目录不可写，勾选/缓存/窗口状态将只在本次运行内有效：" + AppPaths.DataDir);
             }
+
+            // 导出目录跟数据目录的可写性互不相干（普通模式数据在 %LOCALAPPDATA%、导出在 exe 旁的
+            // Export 文件夹），所以它单独扫一次：默认导出目标就是 ExportDir，导出写到一半被杀
+            // 会在这里留下 apps.json.<guid>.tmp 这类残留。只扫**默认**导出目录 ——
+            // 用户在「更改…」里选的任意目录属于别人的地盘，不按 *.tmp 通配删。
+            CleanStaleTempFiles(AppPaths.ExportDir);
 
             if (AppPaths.IsPortable)
             {
@@ -115,6 +126,40 @@ namespace WingetManagerWpf
             MainWindow = shell;
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             shell.Show();
+        }
+
+        /// <summary>
+        /// 清掉某个目录里 24 小时前的 <c>*.tmp</c>（<see cref="AtomicFile"/> 写盘的中间文件）。
+        /// <para>
+        /// 这些文件只在「写完一半被强杀（断电/任务管理器结束进程）」时才会留下来，
+        /// 正常情况下永远不会出现在目录里；但一旦留下就再也没人清，用户点「打开数据目录」
+        /// 会看到一堆看不懂的残留。放在启动期一次性扫，代价是目录里几次
+        /// <see cref="Directory.GetFiles(string)"/>；失败一律静默 —— 清理不是启动的必要条件。
+        /// </para>
+        /// <para>
+        /// 调用方只传本程序自己的目录（数据目录、默认导出目录）。用户自选导出目录不传：
+        /// 那里可能躺着别的程序的 <c>.tmp</c>，按通配删别人的文件是不可逆的，不能做。
+        /// </para>
+        /// </summary>
+        private void CleanStaleTempFiles(string directory)
+        {
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+            {
+                return;
+            }
+
+            try
+            {
+                int removed = AtomicFile.CleanStaleTemp(directory);
+                if (removed > 0)
+                {
+                    _log.Info("已清理 " + removed.ToString() + " 个过期临时文件（" + directory + "）");
+                }
+            }
+            catch (Exception)
+            {
+                // 目录被别处删掉 / 缺权限 / 文件被占用：都不该拦住启动
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)

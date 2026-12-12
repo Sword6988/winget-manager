@@ -110,6 +110,16 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T44 清单把 ClashVergeRev 排在本组末尾（等于整份清单最后导入）", CaseDeferredImportOrder);
             RunCase("T45 恢复脚本用阻断性包钉在 upgrade --all 时排除它，且不碰已有包钉", CaseRestoreBatDeferredRules);
 
+            // ── 46~53 本轮审计修复（导出缺件/模板缺键/绝对路径/核查上限/JSON 文法/名称切碎/原子写） ──
+            RunCase("T46 导出文件名含 emoji → BuildRestoreBat 抛 BadRequestException（P0-1a）", CaseRestoreBatGbkFailure);
+            RunCase("T47 模板占位符缺键必须报错，不再原样回写 {{KEY}}（P0-2）", CaseTemplateMissingKey);
+            RunCase("T48 WriteAll 在 bat 失败时标记 RestoreScriptMissing 并给 warning（P0-1a）", CaseExportRestoreScriptMissing);
+            RunCase("T49 元数据核查按 MetaMaxPerRun 截断，只发起上限次数的 show（P1-7）", CaseMetadataMaxPerRun);
+            RunCase("T50 JSON 数字文法严格化：1-2 / +1 / 1. 一律 false，-1.5e3 为 true（P2-22）", CaseJsonStrictNumber);
+            RunCase("T51 兜底切列时名称里的双空格不再把名称切碎（P2-23）", CaseGapParseKeepsDoubleSpaceName);
+            RunCase("T52 SystemTools 的 taskkill / explorer 必须是存在的绝对路径（P0-3a）", CaseSystemToolsPaths);
+            RunCase("T53 原子写目标被 FileShare.None 占用时抛受控 IOException 且不留 .tmp（P1-11）", CaseAtomicFileLockedTarget);
+
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
             if (_failed > 0)
@@ -360,8 +370,18 @@ namespace WingetManagerWpf.SelfTest
         private static void CaseDecodeGbk()
         {
             byte[] raw = Encoding.GetEncoding(936).GetBytes("名称版本 winget");
-            string decoded = EncodedText.Decode(raw);
-            Equal("名称版本 winget", decoded, "GBK 字节解码为原文");
+
+            // 显式钉住 ANSI = 936（中文 Windows 的真实环境）：解码结果本来就取决于
+            // 「本机 ANSI 是哪一页」，用 Encoding.Default 会让本用例在英文 Windows / CI
+            // 上得到一个完全不同的结论（详见 EncodedText 里 P1-12 的说明）。
+            Equal("名称版本 winget", EncodedText.Decode(raw, Encoding.GetEncoding(936)),
+                  "GBK 字节解码为原文（ANSI=936）");
+
+            // 本机就是 936 时，默认重载必须给出同样的结果 —— 守住「中文 Windows 行为不变」
+            if (Encoding.Default.CodePage == 936)
+            {
+                Equal("名称版本 winget", EncodedText.Decode(raw), "本机 ANSI=936 时默认重载结果一致");
+            }
         }
 
         /// <summary>emoji 名称：显示宽度 2 列且不把代理对切半（winget_table.py:86-97 SplitRow）。</summary>
@@ -1606,6 +1626,251 @@ namespace WingetManagerWpf.SelfTest
             }
         }
 
+        // ══════════════ 本轮审计修复（T46~T53） ══════════════
+
+        /// <summary>
+        /// T46（P0-1a 的前置条件）：清单文件名含 emoji 时，GBK 编不进去，必须抛
+        /// <see cref="BadRequestException"/> 而不是生成一个「看着正常、双击跑不了」的 bat。
+        /// <para>
+        /// 用 ExceptionFallback 而不是替换回退是这个用例存在的前提：默认的 936 编码器
+        /// 会把 emoji 静默换成 '?'，那才是原版最容易踩的坑。
+        /// </para>
+        /// </summary>
+        private static void CaseRestoreBatGbkFailure()
+        {
+            Throws<BadRequestException>(
+                delegate { ExportProfiles.BuildRestoreBat("apps\U0001F98A.json", 3, 0); },
+                "emoji 文件名 → BadRequestException");
+
+            // 正常文件名不受影响（防止「一改就全挂」）
+            byte[] ok = ExportProfiles.BuildRestoreBat("apps.json", 3, 1);
+            True(ok != null && ok.Length > 0, "中文/ASCII 文件名仍能生成 GBK 字节");
+        }
+
+        /// <summary>
+        /// T47（P0-2）：模板占位符缺键时必须抛错。
+        /// 老实现把未命中的 <c>{{KEY}}</c> 原样回写，产物里就留着 <c>{{JSON_NAME}}</c> ——
+        /// 对 bat 来说那是一行语法错误，用户双击后只看到一闪而过的黑框。
+        /// </summary>
+        private static void CaseTemplateMissingKey()
+        {
+            const string Template = "你好 {{A}} 世界";
+
+            Throws<BadRequestException>(
+                delegate { Templates.Fill(Template, new Dictionary<string, string>()); },
+                "缺 {{A}} → BadRequestException（旧签名）");
+
+            Throws<BadRequestException>(
+                delegate { Templates.Fill(Template, "demo.tmpl", new Dictionary<string, string>()); },
+                "缺 {{A}} → BadRequestException（带模板名）");
+
+            // 错误消息要能一眼定位：模板名 + 缺的键名
+            try
+            {
+                Templates.Fill(Template, "demo.tmpl", new Dictionary<string, string>());
+                Fail("缺键时没有抛异常（期望 BadRequestException）");
+            }
+            catch (BadRequestException ex)
+            {
+                True(ex.Message.IndexOf("demo.tmpl", StringComparison.Ordinal) >= 0, "消息里带模板名");
+                True(ex.Message.IndexOf("A", StringComparison.Ordinal) >= 0, "消息里带缺的键名 A");
+                True(ex.UserMessage.IndexOf("demo.tmpl", StringComparison.Ordinal) >= 0, "给用户看的那句也带模板名");
+            }
+
+            Equal("你好 值 世界",
+                  Templates.Fill(Template, new Dictionary<string, string> { { "A", "值" } }),
+                  "键齐时正常替换");
+
+            // 单遍语义必须保住：值里的 {{...}} 不能被二次扫描
+            Equal("{{A}}",
+                  Templates.Fill("{{A}}", new Dictionary<string, string> { { "A", "{{A}}" } }),
+                  "单遍替换：值里的占位符不被二次替换");
+
+            // 键存在但值为 null 同样算未命中（Append(null) 会静默产出空串）
+            Throws<BadRequestException>(
+                delegate { Templates.Fill("{{A}}", new Dictionary<string, string> { { "A", null } }); },
+                "值为 null → 同样按缺键处理");
+        }
+
+        /// <summary>
+        /// T48（P0-1a）：bat 生成失败时 <see cref="ExportResult"/> 必须如实报告，
+        /// 而不是只在日志里留一行（用户根本不看日志，他会直接去目录里找 bat）。
+        /// </summary>
+        private static void CaseExportRestoreScriptMissing()
+        {
+            string dir = NewTempDir();
+            var logs = new List<string>();
+            Action<string, string> sink = delegate(string level, string text) { logs.Add(level + ":" + text); };
+
+            // 含 emoji 的导出文件名 → 恢复脚本编不了 GBK；apps.json 是 UTF-8，照常写得出来
+            string dest = Path.Combine(dir, "apps\U0001F98A.json");
+            ExportResult broken = ExportProfiles.WriteAll(dest, new List<Package>(), new List<Package>(),
+                                                          "1.0.0", sink);
+
+            True(broken.RestoreScriptMissing, "① RestoreScriptMissing = true");
+            True(broken.Warnings != null && broken.Warnings.Count == 1, "① Warnings 里恰好 1 条");
+            True(broken.Warnings.Count > 0
+                 && broken.Warnings[0].IndexOf("恢复脚本", StringComparison.Ordinal) >= 0,
+                 "① warning 明确说了「恢复脚本」");
+            Equal(1, broken.Files.Count, "① Files 只有 apps.json（没有 .bat）");
+            True(File.Exists(dest), "① 主产物 apps.json 仍然写出来了（不能因为 bat 失败就白做一次导出）");
+            True(!File.Exists(Path.Combine(dir, "恢复-apps\U0001F98A.bat")), "① bat 文件确实不存在");
+            // 用「存在一条 fail」而不是 logs[0]：WriteAll 现在会顺手清理导出目录里过期的
+            // *.tmp（正常情况返回 0 不记日志，但把断言写成「按内容找」才不会被这条 info 干扰）
+            True(ContainsLogLevel(logs, ExportProfiles.LogFail), "① 日志照旧记了一条 fail");
+
+            // 正常文件名：不报 missing、无 warning、两个文件都在
+            string dir2 = NewTempDir();
+            string dest2 = Path.Combine(dir2, "apps.json");
+            ExportResult good = ExportProfiles.WriteAll(dest2, new List<Package>(), new List<Package>(),
+                                                        "1.0.0", sink);
+            True(!good.RestoreScriptMissing, "② 正常文件名 → RestoreScriptMissing = false");
+            Equal(0, good.Warnings.Count, "② 正常文件名 → 无 warning");
+            Equal(2, good.Files.Count, "② Files = apps.json + 恢复-apps.bat");
+            True(File.Exists(Path.Combine(dir2, "恢复-apps.bat")), "② bat 确实生成了");
+        }
+
+        /// <summary>
+        /// T49（P1-7）：每轮核查上限必须**按实际发起的 show 次数**截断，
+        /// 而不是按循环到第几个包 —— 否则命中缓存的包会把名额白白吃掉。
+        /// </summary>
+        private static void CaseMetadataMaxPerRun()
+        {
+            string dir = NewTempDir();
+            var cache = new RuntimeCache(Path.Combine(dir, "meta.json"), null);
+            var repo = new FakeWingetRepository(string.Empty);
+
+            var pending = new List<string>();
+            for (int i = 0; i < 10; i++)
+            {
+                pending.Add("Test.Package" + i.ToString(CultureInfo.InvariantCulture));
+            }
+
+            var sink = new SyncProgress();
+            MetadataProbe.EnrichAsync(repo, cache, pending, new Dictionary<string, bool>(), sink,
+                                      null, CancellationToken.None, 3).GetAwaiter().GetResult();
+
+            Equal(3, repo.ShowCalls, "① pending=10、上限=3 → 只发起 3 次 show");
+            Equal(1, sink.Batches.Count, "② 收尾只报一批（本批没有改判，中间不报）");
+
+            MetadataBatch final = sink.Batches[0];
+            True(final.IsFinal, "② 收尾批次 IsFinal = true");
+            True(final.Capped, "② Capped = true（被上限截断）");
+            Equal(3, final.Checked, "② Checked = 3");
+            Equal(7, final.Deferred, "② Deferred = 7（剩下 7 个留到下次）");
+
+            // 上限 = 0 表示不限制：10 个包全部发起
+            string dir2 = NewTempDir();
+            var cache2 = new RuntimeCache(Path.Combine(dir2, "meta.json"), null);
+            var repo2 = new FakeWingetRepository(string.Empty);
+            var sink2 = new SyncProgress();
+            MetadataProbe.EnrichAsync(repo2, cache2, pending, new Dictionary<string, bool>(), sink2,
+                                      null, CancellationToken.None, 0).GetAwaiter().GetResult();
+            Equal(10, repo2.ShowCalls, "③ 上限=0 → 不限制，10 个包全查");
+            True(!sink2.Batches[0].Capped, "③ 上限=0 → Capped = false");
+        }
+
+        /// <summary>
+        /// T50（P2-22）：JSON 数字文法严格化。老实现「一直往后吃 +-./eE\d」，
+        /// 于是 <c>1-2</c> 会把后面那个 <c>-2</c> 也吃进同一个数字，<c>+1</c> 会被
+        /// <c>long.TryParse(AllowLeadingSign)</c> 放行。对外语义仍是「不抛，返回 false」。
+        /// </summary>
+        private static void CaseJsonStrictNumber()
+        {
+            JsonValue value;
+
+            True(!JsonReader.TryParse("1-2", out value), "① 1-2 → false（不再把 -2 吃进同一个数字）");
+            True(!JsonReader.TryParse("+1", out value), "① +1 → false（JSON 不认正号）");
+            True(!JsonReader.TryParse("1.", out value), "① 1. → false（小数点后必须有数字）");
+            True(!JsonReader.TryParse("01", out value), "① 01 → false（前导零非法）");
+            True(!JsonReader.TryParse("1e", out value), "① 1e → false（指数后必须有数字）");
+            True(!JsonReader.TryParse("-", out value), "① - → false（缺整数部分）");
+
+            True(JsonReader.TryParse("-1.5e3", out value), "② -1.5e3 → true");
+            True(value != null && value.IsNumber, "② -1.5e3 解析成数字");
+            True(JsonReader.TryParse("0", out value), "② 0 → true（单个 0 合法）");
+            True(JsonReader.TryParse("-0.5", out value), "② -0.5 → true");
+            Equal(42L, JsonReader.Parse("42").AsLong(), "② 整数仍按 long 解析");
+            Equal(-42L, JsonReader.Parse("-42").AsLong(), "② 负整数仍按 long 解析");
+
+            // 数组/对象里的数字同样严格（不能让 1-2 在容器里变成两个值）
+            True(!JsonReader.TryParse("[1-2]", out value), "③ [1-2] → false");
+            True(JsonReader.TryParse("{\"a\":-1.5e3}", out value), "③ 容器里的 -1.5e3 → true");
+        }
+
+        /// <summary>
+        /// T51（P2-23）：兜底切列按「2+ 空格」切，名称里的双空格会把名称切碎。
+        /// 从右往左认领完源/版本/可用之后，剩下的**最右一段是 ID**，左边的全拼回名称。
+        /// </summary>
+        private static void CaseGapParseKeepsDoubleSpaceName()
+        {
+            const string ListOutput =
+                "名称  ID  版本  源" + "\r\n" +
+                "Adobe  Acrobat  Adobe.AcrobatReader  24.001.20693  winget" + "\r\n" +
+                "谷歌浏览器  Google.Chrome  126.0.6  winget" + "\r\n" +
+                "" + "\r\n";
+
+            IList<RawPackage> result = WingetTableParser.Parse(ListOutput);
+
+            Equal(2, result.Count, "① 两行都解析出来");
+            Equal("Adobe Acrobat", result[0].Name, "① 双空格名称被拼回完整名称（不再只剩 Adobe）");
+            Equal("Adobe.AcrobatReader", result[0].PackageId, "① ID 认在最后一列（不再是 Acrobat）");
+            Equal("24.001.20693", result[0].Version, "① 版本正确");
+            Equal("winget", result[0].Source, "① 源正确");
+
+            // 单空格名称的老行为不能变
+            Equal("谷歌浏览器", result[1].Name, "② 单空格名称不受影响");
+            Equal("Google.Chrome", result[1].PackageId, "② 单空格名称的 ID 不受影响");
+        }
+
+        /// <summary>
+        /// T52（P0-3a）：taskkill / explorer 必须给出存在且绝对的路径。
+        /// 裸文件名会按「exe 目录 → 当前目录 → 系统目录 → PATH」搜索，便携模式下
+        /// exe 旁边就是可写目录，等于把「超时兜底」变成一条可劫持的执行路径。
+        /// </summary>
+        private static void CaseSystemToolsPaths()
+        {
+            string taskKill = SystemTools.TaskKill;
+            True(Path.IsPathRooted(taskKill), "① taskkill 路径是绝对的");
+            True(taskKill.EndsWith("taskkill.exe", StringComparison.OrdinalIgnoreCase), "① 文件名是 taskkill.exe");
+            True(File.Exists(taskKill), "① taskkill.exe 真的存在");
+
+            string explorer = SystemTools.Explorer;
+            True(Path.IsPathRooted(explorer), "② explorer 路径是绝对的");
+            True(explorer.EndsWith("explorer.exe", StringComparison.OrdinalIgnoreCase), "② 文件名是 explorer.exe");
+            True(File.Exists(explorer), "② explorer.exe 真的存在");
+
+            // 两次取值必须稳定（Lazy 缓存，不能每次返回不同字符串）
+            True(string.Equals(taskKill, SystemTools.TaskKill, StringComparison.Ordinal), "③ 取值稳定");
+        }
+
+        /// <summary>
+        /// T53（P1-11）：目标被 <c>FileShare.None</c> 独占时，原子写的**受控**结论是
+        /// 「抛 IOException」——<c>File.Replace</c> 与降级的 <c>File.Copy</c> 都过不去，
+        /// 异常由 <c>WriteAllBytesAtomic</c> 删掉临时文件后原样上抛，调用方按「导出失败」处理。
+        /// 这里把那条路钉死：既不吞掉（否则用户以为导出成功），也不留 .tmp 垃圾。
+        /// </summary>
+        private static void CaseAtomicFileLockedTarget()
+        {
+            string dir = NewTempDir();
+            string path = Path.Combine(dir, "apps.json");
+            File.WriteAllBytes(path, Encoding.UTF8.GetBytes("old"));
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Throws<IOException>(
+                    delegate { AtomicFile.WriteAllBytesAtomic(path, Encoding.UTF8.GetBytes("new")); },
+                    "① 目标被 FileShare.None 打开 → 抛受控 IOException");
+            }
+
+            Equal(0, Directory.GetFiles(dir, "*.tmp").Length, "② 失败路径不留 .tmp 残留");
+
+            // 独占解除后必须能正常写，且内容是新的
+            AtomicFile.WriteAllBytesAtomic(path, Encoding.UTF8.GetBytes("new"));
+            Equal("new", File.ReadAllText(path, Encoding.UTF8), "③ 解锁后可正常原子写");
+            Equal(0, Directory.GetFiles(dir, "*.tmp").Length, "③ 成功路径也不留 .tmp");
+        }
+
         // ══════════════ 目录扫描替身（不启动任何子进程） ══════════════
 
         private static PackageCatalog NewCatalog(string listOutput, RuntimeCache cache, AppLogger log)
@@ -1630,6 +1895,9 @@ namespace WingetManagerWpf.SelfTest
                 _listOutput = listOutput ?? string.Empty;
             }
 
+            /// <summary>实际发起过多少次 <c>show</c>（P1-7 的「每轮上限」按这个计数）。</summary>
+            public int ShowCalls;
+
             public string WingetExe
             {
                 get { return string.Empty; }
@@ -1652,7 +1920,30 @@ namespace WingetManagerWpf.SelfTest
 
             public Task<CommandResult> ShowMetadataAsync(string packageId, CancellationToken cancellationToken)
             {
+                ShowCalls++;
                 return Task.FromResult(new CommandResult(new[] { "show" }, 0, string.Empty, string.Empty, 0));
+            }
+        }
+
+        /// <summary>
+        /// 同步版本的 <see cref="IProgress{T}"/>：控制台自测里没有 SynchronizationContext，
+        /// 直接用 <see cref="Progress{T}"/> 会把回调投到线程池，断言跑到回调前面就成了随机失败。
+        /// </summary>
+        private sealed class SyncProgress : IProgress<MetadataBatch>
+        {
+            private readonly List<MetadataBatch> _batches = new List<MetadataBatch>();
+
+            public IList<MetadataBatch> Batches
+            {
+                get { return _batches; }
+            }
+
+            public void Report(MetadataBatch value)
+            {
+                if (value != null)
+                {
+                    _batches.Add(value);
+                }
             }
         }
 
@@ -1758,18 +2049,19 @@ namespace WingetManagerWpf.SelfTest
         }
 
         /// <summary>
-        /// 本轮审计修复：解码兜底必须能识别「解出来全是 U+FFFD」，也要能对付
-        /// 「解出来全是拉丁乱码」——后者连 U+FFFD 都不给你。
+        /// 解码兜底必须能识别「解出来全是 U+FFFD」，也要能对付「解出来全是拉丁乱码」——
+        /// 后者连 U+FFFD 都不给你。
         /// <para>
         /// 机器开了「Beta: 使用 UTF-8 提供全球语言支持」时，默认代码页是 65001，
         /// <c>Encoding.Default.GetString</c> 会把 GBK 字节解成一串替换字符且**不抛异常**；
         /// 旧实现看到「非空字符串」就 return，GBK 兜底永远轮不到，界面上就是一片「口口口」。
         /// </para>
         /// <para>
-        /// 更隐蔽的一种：英文 / 西文 Windows 的 ANSI 是 1252，单字节，**任何字节都能映射成
-        /// 某个拉丁字符**，所以连 U+FFFD 都没有 —— GBK 中文变成 "ÔËÐÐ¿â"，看着完全正常。
-        /// 这条路径在中文机器上永远走不到，是 GitHub Actions（windows-latest，en-US）
-        /// 替我们发现的，见 §10.4。
+        /// **P1-12 改判**：早先这里还有一条「单字节代码页也先试严格 GBK」的锁（1252 上
+        /// 要把 GBK 字节解成中文）。那条锁方向反了 —— 严格 GBK 对**成对**高位字节不抛异常，
+        /// 于是本机的 cp1252 文本（<c>éé</c> = 0xE9 0xE9、"déjà" 里的一对）会被静默解成汉字，
+        /// 是反方向的「成功乱码」。现在只在 65001 上让 GBK 抢在 ANSI 前面，
+        /// 1252 等代码页一律先试 ANSI，本用例相应改成锁新契约（见下方「P1-12」注释块）。
         /// </para>
         /// </summary>
         private static void CaseDecodeReplacementGuard()
@@ -1780,27 +2072,31 @@ namespace WingetManagerWpf.SelfTest
             True(!EncodedText.ContainsReplacementChar(null), "null → 不算失真（不抛）");
 
             byte[] gbk = Encoding.GetEncoding(936).GetBytes("运行库 中文测试");
-            string decoded = EncodedText.Decode(gbk);
-            Equal("运行库 中文测试", decoded, "GBK 字节解码结果正确");
+            // 显式传 936：本用例的结论依赖 ANSI 代码页，机器默认值在英文 Windows 上是 1252，
+            // 那样断言会测到「另一条分支」（见下方 P1-12 段落）
+            string decoded = EncodedText.Decode(gbk, Encoding.GetEncoding(936));
+            Equal("运行库 中文测试", decoded, "GBK 字节解码结果正确（ANSI=936）");
             True(!EncodedText.ContainsReplacementChar(decoded), "GBK 解码结果不含替换字符");
 
-            // ── 下面四条是 CI（英文 Windows，ANSI = 1252）暴露出来的缺陷回归锁 ──
-            // 单字节代码页（1252/437/850…）**永远不产 U+FFFD**，会把 GBK 字节安静地解成
-            // "ÔËÐÐ¿â" 这种看着「成功」的拉丁乱码，靠替换字符守卫根本拦不住。
-            // 中文机器上 Encoding.Default 恒为 936，这条分支永远走不到，所以早先的自测
-            // 在本机全绿、推到 GitHub 才红。现在显式传入 ANSI 代码页，把那条路径重放一遍。
+            // ── P1-12：只有 65001 才让 GBK 抢在 ANSI 前面 ──
+            // 1252 上「先 ANSI」是刻意的取舍：捡回本机西欧文本的正确性，
+            // 代价是「从中文机器拷来的 GBK 文件」在本机显示为可预期的乱码。
             var cp1252 = Encoding.GetEncoding(1252);
-            Equal("运行库 中文测试", EncodedText.Decode(gbk, cp1252), "ANSI=1252 时仍能解出 GBK 中文");
-            Equal("名称版本 winget",
-                  EncodedText.Decode(Encoding.GetEncoding(936).GetBytes("名称版本 winget"), cp1252),
-                  "ANSI=1252 时 GBK 表格文本不被解成乱码");
 
-            // 反向约束：GBK 抢先不能把真正的西文文本抢走。
-            // "café résumé" 的 0xE9 后面跟 0x20（GBK 非法尾字节）→ 严格 GBK 会抛 → 交回 ANSI。
+            // ① 反向约束不能丢：因为 GBK 不再抢，cp1252 的西文必须原样解出来
             byte[] latin = cp1252.GetBytes("café résumé");
             Equal("café résumé", EncodedText.Decode(latin, cp1252), "cp1252 西欧文本不被 GBK 抢走");
 
-            // 65001（Beta: UTF-8 全球语言支持）也要走 GBK 严格档，而不是靠 U+FFFD 守卫绕一圈
+            // ② 核心回归锁：0xE9 0xE9 是**合法的 GBK 双字节**，老实现会把它解成一个汉字，
+            //    于是本机的 "éé" 变成乱码汉字 —— 这正是 P1-12 要消灭的「成功乱码」。
+            byte[] pairedLatin = cp1252.GetBytes("éé");
+            Equal("éé", EncodedText.Decode(pairedLatin, cp1252), "成对高位字节的西欧文本不被 GBK 抢走");
+
+            // ③ 1252 上遇到 GBK 字节：不再猜，结果就等于按 1252 解（可预期的乱码）
+            Equal(cp1252.GetString(gbk), EncodedText.Decode(gbk, cp1252), "ANSI=1252 按 ANSI 解码（不再猜 GBK）");
+
+            // 65001（Beta: UTF-8 全球语言支持）仍然必须走 GBK 严格档，
+            // 而不是靠 U+FFFD 守卫绕一圈
             Equal("运行库 中文测试", EncodedText.Decode(gbk, Encoding.UTF8), "ANSI=65001 时仍能解出 GBK 中文");
             // 936 路径必须保持原样（中文 Windows 的真实环境）
             Equal("运行库 中文测试", EncodedText.Decode(gbk, Encoding.GetEncoding(936)), "ANSI=936 路径不变");

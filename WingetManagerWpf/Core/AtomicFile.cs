@@ -128,6 +128,9 @@ namespace WingetManagerWpf.Core
             WriteTextAtomic(path, text, Utf8NoBom);
         }
 
+        /// <summary>临时文件「过期」的界限（小时）。超过这个年龄的 <c>*.tmp</c> 视为垃圾。</summary>
+        private const int StaleTempHours = 24;
+
         private static void Replace(string tmp, string target)
         {
             if (!File.Exists(target))
@@ -145,19 +148,106 @@ namespace WingetManagerWpf.Core
             {
                 // 目标被占用 / 跨卷等情况：退化为「覆盖拷贝 + 删临时文件」，
                 // 牺牲一点点原子性也不能让导出直接失败
-                File.Copy(tmp, target, true);
-                TryDelete(tmp);
+                FallbackCopy(tmp, target);
             }
             catch (UnauthorizedAccessException)
             {
-                File.Copy(tmp, target, true);
-                TryDelete(tmp);
+                FallbackCopy(tmp, target);
             }
             catch (PlatformNotSupportedException)
             {
-                File.Copy(tmp, target, true);
-                TryDelete(tmp);
+                FallbackCopy(tmp, target);
             }
+        }
+
+        /// <summary>
+        /// 原子性已经保不住时的最后一步：先把**旧内容**备份成 <c>.bak</c>，再覆盖。
+        /// <para>
+        /// 为什么备份的是旧内容：能走到这里，说明 <c>File.Replace</c> 已经失败（目标被占用 /
+        /// 跨卷 / 文件系统不支持），而下面的 <c>File.Copy(tmp, target, true)</c> 是**就地截断 + 写** ——
+        /// 中途断电、磁盘满、进程被杀都会留下半个文件。那个瞬间用户需要的是一份「上一版能用」的数据，
+        /// 所以 <c>.bak</c> 里必须是覆盖前的目标内容，不是新内容的副本：新内容的完整一份就是
+        /// tmp 本身（覆盖失败时会随 catch 一起删掉，指望它反而落空）。多读一遍旧文件是值得的代价。
+        /// </para>
+        /// <para>
+        /// <c>.bak</c> 这一步失败不往上抛：备份失败最常见的两种原因是「目标被独占」和
+        /// 「目录不可写」，而这两种情况下紧跟的主覆盖会抛出**同一个根因**的异常，
+        /// 交给调用方的 catch 处理即可 —— 这里再抛一种只会把「导出失败」的原因搅混。
+        /// 反过来说：备份失败**不**意味着要放弃覆盖，主覆盖成功仍然是更好的结果。
+        /// </para>
+        /// </summary>
+        private static void FallbackCopy(string tmp, string target)
+        {
+            try
+            {
+                string backup = target + ".bak";
+                // 注意顺序：源是 target（旧内容），目标是 .bak
+                File.Copy(target, backup, true);
+            }
+            catch (Exception)
+            {
+                // 见方法注释：备份失败不额外抛，主覆盖失败会自己报出来
+            }
+
+            File.Copy(tmp, target, true);
+            TryDelete(tmp);
+        }
+
+        /// <summary>
+        /// 清理某个目录里**过期的**原子写临时文件（<c>*.tmp</c>，最后写入时间早于 24 小时）。
+        /// <para>
+        /// 为什么会有残留：进程在「临时文件写完、还没 Replace」的窗口里被杀（任务管理器结束任务、
+        /// 断电、崩溃），<c>catch</c> 里的 <see cref="TryDelete"/> 根本没机会执行。
+        /// 单个文件很小（几 KB），但天天导出就会在导出目录里堆一片 <c>apps.json.xxxx.tmp</c>。
+        /// </para>
+        /// <para>
+        /// 只用 24 小时作判据、不看文件名：正在写的临时文件名带 GUID，写盘窗口是毫秒级，
+        /// 不会有一个「活着的」临时文件年龄超过一天；反过来，按文件名模式猜容易误删。
+        /// 异常一律吞掉 —— 清理是纯卫生工作，不能因为它让程序起不来。
+        /// </para>
+        /// </summary>
+        /// <returns>实际删除的文件数（0 表示目录不存在 / 没有过期残留）。</returns>
+        public static int CleanStaleTemp(string directory)
+        {
+            if (string.IsNullOrEmpty(directory))
+            {
+                return 0;
+            }
+
+            int removed = 0;
+            try
+            {
+                if (!Directory.Exists(directory))
+                {
+                    return 0;
+                }
+
+                string[] files = Directory.GetFiles(directory, "*.tmp");
+                DateTime cutoff = DateTime.UtcNow.AddHours(-StaleTempHours);
+                for (int i = 0; i < files.Length; i++)
+                {
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(files[i]) >= cutoff)
+                        {
+                            continue;
+                        }
+
+                        File.Delete(files[i]);
+                        removed++;
+                    }
+                    catch (Exception)
+                    {
+                        // 单个文件删不掉（被占用 / 只读）不影响其余
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // 目录不可枚举（权限 / 路径过长）：当作没有残留
+            }
+
+            return removed;
         }
 
         private static void TryDelete(string path)

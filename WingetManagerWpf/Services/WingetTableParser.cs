@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.RegularExpressions;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Models;
@@ -225,7 +226,10 @@ namespace WingetManagerWpf.Services
 
         /// <summary>
         /// 兜底解析：表头识别失败时按「2 个以上空格」切分，从右往左认领字段。
-        /// 已知局限：名称含连续空格时会被切碎（真实输出里名称不会这样）。
+        /// <para>
+        /// 名称本身含连续空格时（「Adobe  Acrobat」），切出来的多余列会被**拼回名称**
+        /// （见方法内注释）—— 老实现只取前两段，会把名称切碎、把 ID 认成名称的第二段。
+        /// </para>
         /// </summary>
         private static IList<RawPackage> ParseByGaps(List<string> lines)
         {
@@ -298,7 +302,36 @@ namespace WingetManagerWpf.Services
                     continue;
                 }
 
-                packages.Add(new RawPackage(parts[0], parts[1], version, string.Empty, source));
+                // 名称列里含连续空格（如「Adobe  Acrobat」）时会被 GapSplit 切成多段。
+                // 切列是从**右**往左认领的（源 → 版本 → 可用），所以剩下的段里
+                // 最右边一段必然是 ID，左边的 0..n 段全都是名称碎片 —— 按单空格拼回去。
+                // 老实现直接取 parts[0]/parts[1]，得到 name="Adobe"、id="Acrobat"，
+                // 于是这个包在界面上变成一个名字错误的空壳（ID 不对，勾了也重装不了）。
+                string name;
+                string id;
+                if (parts.Count > 2)
+                {
+                    id = parts[parts.Count - 1];
+                    var nameBuilder = new StringBuilder(parts[0].Length + 8);
+                    for (int k = 0; k < parts.Count - 1; k++)
+                    {
+                        if (nameBuilder.Length > 0)
+                        {
+                            nameBuilder.Append(' ');
+                        }
+
+                        nameBuilder.Append(parts[k]);
+                    }
+
+                    name = nameBuilder.ToString();
+                }
+                else
+                {
+                    name = parts[0];
+                    id = parts[1];
+                }
+
+                packages.Add(new RawPackage(name, id, version, string.Empty, source));
             }
 
             return packages;

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 
@@ -114,21 +113,12 @@ namespace WingetManagerWpf.Controls
             FontFamily family = ThemeLookup.GetFontFamily(
                 this, "FontFamily.Ui", new FontFamily("Microsoft YaHei UI"));
             FontWeight weight = Bold ? FontWeights.Bold : FontWeights.Normal;
-            var typeface = new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal);
-
             double size = TextFontSize > 0 ? TextFontSize : 25.3;
 
-            // 用 7 参数重载并显式传 PixelsPerDip（.NET 4.6.2+ 才有该重载，本项目目标 4.8）。
-            // 旧注释说「用 6 参数重载以兼容」是错的：6 参数重载已被标记 Obsolete，
-            // 且它按 1.0 量字，在 150% 缩放下标题会被裁掉最后一两个字。
-            return new FormattedText(
-                content,
-                CultureInfo.CurrentUICulture,
-                FlowDirection.LeftToRight,
-                typeface,
-                size,
-                SystemColors.ControlTextBrush,
-                ThemeLookup.GetPixelsPerDip(this));
+            // 构造走 TextDraw：那里把 7 参数重载（带 PixelsPerDip）钉死了一处，
+            // 不会再有人「顺手」用回按 1.0 量字的旧重载
+            return TextDraw.Build(content, family, size, weight, SystemColors.ControlTextBrush,
+                                  ThemeLookup.GetPixelsPerDip(this));
         }
     }
 }

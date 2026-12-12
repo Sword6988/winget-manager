@@ -21,26 +21,44 @@ namespace WingetManagerWpf.Core
         /// </summary>
         public const int DefaultMetadataTtlDays = 90;
 
+        /// <summary>
+        /// 单轮元数据核查最多发起多少次 <c>winget show</c>（0 = 不限制）。默认 60。
+        /// <para>
+        /// 为什么需要上限：核查是串行的、单包最坏 30s，300 个包全查一遍就是两个半小时，
+        /// 期间 winget 全局互斥一直被它按着，用户想扫描只能等。60 是「一轮能查出结果」
+        /// 与「绝不把机器占住」之间的折中；没查完的下次扫描自动续上（缓存里已有结论的不再查）。
+        /// </para>
+        /// </summary>
+        public const int DefaultMetaMaxPerRun = 60;
+
         private const int CommandTimeoutMin = 10;
         private const int CommandTimeoutMax = 3600;
         private const int CacheTtlMin = 0;
         private const int CacheTtlMax = 3600;
         private const int MetadataTtlDaysMin = 0;
         private const int MetadataTtlDaysMax = 3650;
+        private const int MetaMaxPerRunMin = 0;
+        private const int MetaMaxPerRunMax = 10000;
 
-        /// <summary>构造配置；<paramref name="metadataTtlDays"/> 可省略（默认 90 天）。</summary>
+        /// <summary>构造配置；<paramref name="metadataTtlDays"/> 与 <paramref name="metaMaxPerRun"/> 可省略。</summary>
         /// <param name="metadataTtlDays">
         /// 元数据判定缓存的存活天数，默认 90（= <see cref="DefaultMetadataTtlDays"/>）。
         /// 声明成可选参数是为了让既有四参调用点（含自测）无需改动即可继续编译。
         /// </param>
+        /// <param name="metaMaxPerRun">
+        /// 单轮核查上限，默认 60（= <see cref="DefaultMetaMaxPerRun"/>），0 = 不限制。
+        /// 同样是可选参数，老的四参/五参调用点原样编译。
+        /// </param>
         public AppConfig(string wingetExe, string wingetError, int commandTimeout, int cacheTtlSeconds,
-                         int metadataTtlDays = DefaultMetadataTtlDays)
+                         int metadataTtlDays = DefaultMetadataTtlDays,
+                         int metaMaxPerRun = DefaultMetaMaxPerRun)
         {
             WingetExe = wingetExe ?? string.Empty;
             WingetError = wingetError ?? string.Empty;
             CommandTimeout = commandTimeout;
             CacheTtlSeconds = cacheTtlSeconds;
             MetadataTtlDays = metadataTtlDays;
+            MetaMaxPerRun = metaMaxPerRun;
         }
 
         /// <summary>winget.exe 的完整路径；空串表示未找到（此时 <see cref="WingetError"/> 有原因）。</summary>
@@ -65,6 +83,12 @@ namespace WingetManagerWpf.Core
         /// </summary>
         public int MetadataTtlDays { get; private set; }
 
+        /// <summary>
+        /// 单轮元数据核查最多发起多少次 <c>winget show</c>，0~10000，默认 60；0 = 不限制。
+        /// 环境变量 <c>WPM_META_MAX</c>。见 <see cref="DefaultMetaMaxPerRun"/> 的推导。
+        /// </summary>
+        public int MetaMaxPerRun { get; private set; }
+
         /// <summary>读取环境变量并探测 winget；只有环境变量非法才抛 <see cref="ConfigInvalidException"/>。</summary>
         public static AppConfig Load()
         {
@@ -72,10 +96,44 @@ namespace WingetManagerWpf.Core
             int cacheTtl = ReadEnvInt("WPM_CACHE_TTL", DefaultCacheTtlSeconds, CacheTtlMin, CacheTtlMax);
             int metadataTtlDays = ReadEnvInt("WPM_META_TTL_DAYS", DefaultMetadataTtlDays,
                                             MetadataTtlDaysMin, MetadataTtlDaysMax);
+            int metaMaxPerRun = ReadEnvInt("WPM_META_MAX", DefaultMetaMaxPerRun,
+                                           MetaMaxPerRunMin, MetaMaxPerRunMax);
 
             string error;
             string exe = FindWinget(out error);
-            return new AppConfig(exe, error, commandTimeout, cacheTtl, metadataTtlDays);
+            return new AppConfig(exe, error, commandTimeout, cacheTtl, metadataTtlDays, metaMaxPerRun);
+        }
+
+        /// <summary>
+        /// 宽松读取 <c>WPM_META_MAX</c>：缺失或非法一律回落 <see cref="DefaultMetaMaxPerRun"/>，**不抛异常**。
+        /// <para>
+        /// 与 <see cref="Load"/> 里的严格校验分工不同：严格校验发生在启动期，出错时
+        /// App.OnStartup 会记一条 Warn 并改用全默认配置（见那里的 catch）；而这个方法是给
+        /// 「拿不到 <see cref="AppConfig"/> 实例、但又需要这个上限」的调用点用的
+        /// （<c>MetadataProbe.EnrichAsync</c> 的入参里没有配置对象）。
+        /// 在元数据富化的热路径上抛异常会毁掉整轮核查，所以这里只降级不报错。
+        /// </para>
+        /// </summary>
+        public static int ResolveMetaMaxPerRun()
+        {
+            string raw = (Environment.GetEnvironmentVariable("WPM_META_MAX") ?? string.Empty).Trim();
+            if (raw.Length == 0)
+            {
+                return DefaultMetaMaxPerRun;
+            }
+
+            int value;
+            if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            {
+                return DefaultMetaMaxPerRun;
+            }
+
+            if (value < MetaMaxPerRunMin || value > MetaMaxPerRunMax)
+            {
+                return DefaultMetaMaxPerRun;
+            }
+
+            return value;
         }
 
         /// <summary>全默认配置（环境变量非法时兜底用，保证程序能起来）。</summary>
@@ -84,7 +142,7 @@ namespace WingetManagerWpf.Core
             string error;
             string exe = FindWinget(out error);
             return new AppConfig(exe, error, DefaultCommandTimeout, DefaultCacheTtlSeconds,
-                                 DefaultMetadataTtlDays);
+                                 DefaultMetadataTtlDays, DefaultMetaMaxPerRun);
         }
 
         /// <summary>

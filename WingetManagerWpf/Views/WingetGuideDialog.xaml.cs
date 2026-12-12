@@ -1,7 +1,6 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Windows;
-using System.Windows.Input;
 using WingetManagerWpf.Controls;
 using WingetManagerWpf.Core;
 
@@ -17,6 +16,7 @@ namespace WingetManagerWpf.Views
             InitializeComponent();
 
             Title = Strings.GuideWindowTitle;
+            Chrome.Title = Strings.GuideWindowTitle;
             IntroText.Text = Strings.GuideText;
             DetailText.Text = Strings.GuideDetail(detail);
 
@@ -28,11 +28,10 @@ namespace WingetManagerWpf.Views
             StoreButton.Click += OnOpenStore;
             CopyLinkButton.Click += OnCopyLink;
             OkButton.Click += delegate { Close(); };
-            CloseButton.Click += delegate { Close(); };
 
             // 首帧就把高度量准（SizeToContent=Manual）：DetailText 里带着 winget 的报错摘要，
             // 长度不定，写死高度会裁字，靠 SizeToContent=Height 又会先闪一帧
-            Loaded += delegate { DialogSizer.FitToContent(this, RootBorder); };
+            Loaded += delegate { DialogSizer.FitToContent(this, Chrome.Card); };
         }
 
         /// <summary>
@@ -97,15 +96,6 @@ namespace WingetManagerWpf.Views
         {
             CopyHint.Visibility = Visibility.Visible;
             CopyHint.ToolTip = Strings.GuideDownloadUrl;
-        }
-
-        private void OnDragArea(object sender, MouseButtonEventArgs e)
-        {
-            // 无边框窗口必须自己实现拖动；标题栏区域没有窗口按钮冲突，直接 DragMove
-            if (e.ButtonState == MouseButtonState.Pressed)
-            {
-                DragMove();
-            }
         }
     }
 }

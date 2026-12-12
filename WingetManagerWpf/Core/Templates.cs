@@ -43,41 +43,73 @@ namespace WingetManagerWpf.Core
         /// <summary>
         /// 单遍占位符填充：<c>{{KEY}}</c> → 值。**单遍**很重要——值里若碰巧含
         /// <c>{{...}}</c>，不会被二次替换（逐个 string.Replace 会把用户数据再扫一遍，语义就变了）。
-        /// 未知占位符原样保留，方便发现模板与代码的键名不一致。
+        /// <para>
+        /// **未命中的占位符一律报错**（<see cref="BadRequestException"/>），不再原样回写。
+        /// 原样回写的老行为会把 <c>{{JSON_NAME}}</c> 这种字符串留在产物里：对 bat 来说那是
+        /// 一行语法错误，用户双击后看到一闪而过的黑框、什么也没发生；对 HTML 来说页面上
+        /// 直接印着两个大括号。这类「产物看起来正常、其实跑不了」的失败最难排查，
+        /// 必须在生成的那一刻就拦住。模板名与键名都进异常消息，方便一眼定位是模板改了还是代码漏传。
+        /// </para>
         /// </summary>
         public static string Fill(string template, IDictionary<string, string> values)
         {
-            var sb = new StringBuilder(template.Length + 64);
+            // 旧签名没有模板名，统一记成 "template"：既有调用点无需改动，
+            // 新调用点请用带 templateName 的重载以获得可定位的错误消息
+            return Fill(template, "template", values);
+        }
+
+        /// <summary>
+        /// 带模板名的单遍填充（语义同上一重载，失败消息里带上 <paramref name="templateName"/>）。
+        /// </summary>
+        public static string Fill(string template, string templateName, IDictionary<string, string> values)
+        {
+            string text = template ?? string.Empty;
+            var sb = new StringBuilder(text.Length + 64);
+            var missing = new List<string>(4);
             int i = 0;
-            while (i < template.Length)
+            while (i < text.Length)
             {
-                int open = template.IndexOf("{{", i, StringComparison.Ordinal);
+                int open = text.IndexOf("{{", i, StringComparison.Ordinal);
                 if (open < 0)
                 {
-                    sb.Append(template, i, template.Length - i);
+                    sb.Append(text, i, text.Length - i);
                     break;
                 }
 
-                int close = template.IndexOf("}}", open + 2, StringComparison.Ordinal);
+                int close = text.IndexOf("}}", open + 2, StringComparison.Ordinal);
                 if (close < 0)
                 {
-                    sb.Append(template, i, template.Length - i);
+                    // 「{{」之后没有闭合：剩下的整段都是普通文本（不是占位符），原样带过
+                    sb.Append(text, i, text.Length - i);
                     break;
                 }
 
-                sb.Append(template, i, open - i);
-                string key = template.Substring(open + 2, close - open - 2);
+                sb.Append(text, i, open - i);
+                string key = text.Substring(open + 2, close - open - 2);
                 string value;
-                if (values != null && values.TryGetValue(key, out value))
+                // 键存在但值为 null 也算「未命中」：Append(null) 会静默产出空串，
+                // 于是占位符整段消失，同样生成一个内容残缺的产物
+                if (values != null && values.TryGetValue(key, out value) && value != null)
                 {
                     sb.Append(value);
                 }
                 else
                 {
-                    sb.Append("{{").Append(key).Append("}}");
+                    if (!missing.Contains(key))
+                    {
+                        missing.Add(key);
+                    }
                 }
 
                 i = close + 2;
+            }
+
+            if (missing.Count > 0)
+            {
+                string keys = string.Join(", ", missing.ToArray());
+                throw new BadRequestException(
+                    "模板 " + (templateName ?? string.Empty) + " 未提供占位符取值：" + keys,
+                    Strings.ExportTemplateMissingKeys(templateName, keys));
             }
 
             return sb.ToString();

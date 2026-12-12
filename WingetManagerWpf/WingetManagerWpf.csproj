@@ -102,7 +102,7 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="Controls\LogPanelControl.xaml">
+    <Page Include="Controls\DialogChrome.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -149,6 +149,7 @@
     <Compile Include="Core\SettingsStore.cs" />
     <Compile Include="Core\SingleInstance.cs" />
     <Compile Include="Core\Strings.cs" />
+    <Compile Include="Core\SystemTools.cs" />
     <Compile Include="Core\Templates.cs" />
     <Compile Include="Models\AppSettings.cs" />
     <Compile Include="Models\CatalogSnapshot.cs" />
@@ -171,6 +172,7 @@
     <Compile Include="ViewModels\ObservableObject.cs" />
     <Compile Include="ViewModels\RelayCommand.cs" />
     <Compile Include="ViewModels\SearchQuery.cs" />
+    <Compile Include="ViewModels\VisibilityQuery.cs" />
     <Compile Include="Views\ListPresenter.cs" />
     <Compile Include="Views\MainWindow.V3.cs" />
     <Compile Include="Views\MainWindow.xaml.cs">
@@ -195,7 +197,12 @@
     <Compile Include="Controls\GradientText.cs" />
     <Compile Include="Controls\MiniProgress.cs" />
     <Compile Include="Controls\StatCard.cs" />
+    <Compile Include="Controls\TextDraw.cs" />
     <Compile Include="Controls\ThemeLookup.cs" />
+    <Compile Include="Controls\DialogChrome.xaml.cs">
+      <DependentUpon>DialogChrome.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Controls\EmptyStatePanel.xaml.cs">
       <DependentUpon>EmptyStatePanel.xaml</DependentUpon>
       <SubType>Code</SubType>
@@ -206,10 +213,6 @@
     </Compile>
     <Compile Include="Controls\GroupSectionControl.xaml.cs">
       <DependentUpon>GroupSectionControl.xaml</DependentUpon>
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Controls\LogPanelControl.xaml.cs">
-      <DependentUpon>LogPanelControl.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Controls\PackageRowControl.xaml.cs">

@@ -141,17 +141,10 @@ namespace WingetManagerWpf.Controls
             FontFamily family = ThemeLookup.GetFontFamily(
                 this, "FontFamily.Ui", new FontFamily("Microsoft YaHei UI"));
             double size = ThemeLookup.GetDouble(this, "FontSize.Chip", 11.7);
-            var typeface = new Typeface(family, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
-            return new FormattedText(
-                content,
-                CultureInfo.CurrentUICulture,
-                FlowDirection.LeftToRight,
-                typeface,
-                size,
-                Brushes.Gray,
-                // 必须带 PixelsPerDip：不带的话 WPF 按 1.0 量字，高缩放屏上胶囊会裁字
-                ThemeLookup.GetPixelsPerDip(this));
+            // 构造走 TextDraw：PixelsPerDip 必须带（不带时高缩放屏上胶囊会裁字）
+            return TextDraw.Build(content, family, size, FontWeights.SemiBold, Brushes.Gray,
+                                  ThemeLookup.GetPixelsPerDip(this));
         }
     }
 }

@@ -5,17 +5,6 @@ using WingetManagerWpf.ViewModels;
 
 namespace WingetManagerWpf.Views
 {
-    /// <summary>
-    /// 列表视图三态（v3）。与「分组筛选」「搜索」正交：
-    /// 分组是主筛选、搜索是关键词、视图只决定「看已勾的 / 看还没勾的 / 全看」。
-    /// </summary>
-    public enum ListViewMode
-    {
-        All = 0,
-        Selected = 1,
-        Unselected = 2
-    }
-
     /// <summary>一个分组的渲染数据（分组头 + 该组的行）。</summary>
     public sealed class GroupRender
     {
@@ -51,14 +40,16 @@ namespace WingetManagerWpf.Views
     }
 
     /// <summary>
-    /// 列表编排：把「全部包 + 筛选条件 + 勾选表 + 折叠表」算成「要渲染哪几组、每组哪些行」。
+    /// 列表编排：把「全部包 + 可见集合判定 + 勾选表 + 折叠表」算成「要渲染哪几组、每组哪些行」。
     /// <para>
     /// 刻意**不引用任何 System.Windows 类型**：它只做数据折叠，测试时可以直接 new 出来断言
     /// （例如「勾了 3 个运行库，运行库组头应显示 3/12」）。渲染由 MainWindow 负责。
     /// </para>
-    /// 过滤规则与 <see cref="MainViewModel.VisiblePackages"/> 共用同一套
-    /// <see cref="SearchQuery"/> / <see cref="Groups"/>，所以「批量勾选的范围」和
-    /// 「屏幕上看到的行」永远是同一批。
+    /// <para>
+    /// 「哪些行可见」不再在本类里重写一遍，而是整体交给
+    /// <see cref="VisibilityQuery"/>：批量勾选、分段计数、分组头计数、渲染四处
+    /// 用的必然是同一条谓词 —— 这正是本轮修的缺陷（六份实现互相打架）。
+    /// </para>
     /// <para>
     /// 性能说明：本类只负责「算哪些行」，行控件由 MainWindow 全量创建（无虚拟化）。
     /// 已安装软件 800 行以上时滚动会明显掉帧，届时需要把渲染层换成
@@ -70,23 +61,10 @@ namespace WingetManagerWpf.Views
         /// <summary>
         /// 生成渲染分组。空分组不返回（否则列表里会留下一排没有行的分组头）。
         /// </summary>
-        public IList<GroupRender> Rebuild(IEnumerable<Package> packages, string activeCategory,
-                                          IList<SearchToken> searchTokens, bool onlySelected,
-                                          IDictionary<string, bool> checkedMap,
-                                          IDictionary<string, bool> expandedMap)
-        {
-            return Rebuild(packages, activeCategory, searchTokens,
-                           onlySelected ? ListViewMode.Selected : ListViewMode.All,
-                           checkedMap, expandedMap);
-        }
-
-        /// <summary>
-        /// v3 重载：视图三态。「未选」只列**可勾选且未勾选**的行——
-        /// 「winget 不支持」的行永远不可勾，放进「未选」会让人以为漏了。
-        /// </summary>
-        public IList<GroupRender> Rebuild(IEnumerable<Package> packages, string activeCategory,
-                                          IList<SearchToken> searchTokens, ListViewMode view,
-                                          IDictionary<string, bool> checkedMap,
+        /// <param name="packages">全部包（快照顺序）。</param>
+        /// <param name="query">可见集合判定（分组 / 搜索 / 视图三态都在里面）。</param>
+        /// <param name="expandedMap">分组展开表，可为 null（默认全展开）。</param>
+        public IList<GroupRender> Rebuild(IEnumerable<Package> packages, VisibilityQuery query,
                                           IDictionary<string, bool> expandedMap)
         {
             var sections = new List<GroupRender>();
@@ -108,41 +86,17 @@ namespace WingetManagerWpf.Views
                 byTitle[title] = section;
             }
 
-            string category = activeCategory ?? string.Empty;
-
-            if (packages != null)
+            if (packages != null && query != null)
             {
                 foreach (Package package in packages)
                 {
-                    if (package == null)
-                    {
-                        continue;
-                    }
-
-                    string group = Groups.GroupOf(package);
-                    if (category.Length > 0 && !string.Equals(group, category, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    if (!SearchQuery.Matches(package, searchTokens))
-                    {
-                        continue;
-                    }
-
-                    bool isChecked = IsChecked(checkedMap, package.Key);
-                    if (view == ListViewMode.Selected && !(package.Reinstallable && isChecked))
-                    {
-                        continue;
-                    }
-
-                    if (view == ListViewMode.Unselected && (!package.Reinstallable || isChecked))
+                    if (package == null || !query.Matches(package))
                     {
                         continue;
                     }
 
                     GroupRender section;
-                    if (!byTitle.TryGetValue(group, out section))
+                    if (!byTitle.TryGetValue(Groups.GroupOf(package), out section))
                     {
                         // 理论上不会发生（Groups.GroupOf 只会返回这三个值），兜底避免吞行
                         continue;
@@ -152,7 +106,7 @@ namespace WingetManagerWpf.Views
                     if (package.Reinstallable)
                     {
                         section.SelectableCount++;
-                        if (isChecked)
+                        if (query.IsChecked(package.Key))
                         {
                             section.SelectedCount++;
                         }
@@ -174,15 +128,21 @@ namespace WingetManagerWpf.Views
             return sections;
         }
 
-        private static bool IsChecked(IDictionary<string, bool> checkedMap, string key)
+        /// <summary>
+        /// 兼容重载（QA 自测工程与既有调用点用）：<paramref name="onlySelected"/> 为 true
+        /// 等价于视图三态取「已选」，false 等价于「全部」。
+        /// </summary>
+        public IList<GroupRender> Rebuild(IEnumerable<Package> packages, string activeCategory,
+                                          IList<SearchToken> searchTokens, bool onlySelected,
+                                          IDictionary<string, bool> checkedMap,
+                                          IDictionary<string, bool> expandedMap)
         {
-            if (checkedMap == null || string.IsNullOrEmpty(key))
-            {
-                return false;
-            }
+            var query = new VisibilityQuery(
+                activeCategory, searchTokens,
+                onlySelected ? PackageViewMode.Selected : PackageViewMode.All,
+                checkedMap);
 
-            bool value;
-            return checkedMap.TryGetValue(key, out value) && value;
+            return Rebuild(packages, query, expandedMap);
         }
     }
 }

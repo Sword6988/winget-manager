@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -102,9 +103,15 @@ namespace WingetManagerWpf.Core
         public static bool TrySendShow(string pipeName, int timeoutMs)
         {
             string name = string.IsNullOrEmpty(pipeName) ? DefaultPipeName : pipeName;
-            int deadline = Environment.TickCount + Math.Max(200, timeoutMs);
 
-            while (Environment.TickCount <= deadline)
+            // 用 Stopwatch 而不是 Environment.TickCount 算 deadline：TickCount 是 32 位有符号数、
+            // 约 49.7 天回绕一次，回绕瞬间 `TickCount <= deadline` 会一直为假，
+            // 整个重试循环退化成「只试一次」—— 而它的全部价值就在于反复重试。
+            // Stopwatch 单调递增、没有回绕问题。
+            var clock = Stopwatch.StartNew();
+            int timeout = Math.Max(200, timeoutMs);
+
+            while (clock.ElapsedMilliseconds <= timeout)
             {
                 NamedPipeClientStream client = null;
                 try

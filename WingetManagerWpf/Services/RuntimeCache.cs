@@ -43,6 +43,12 @@ namespace WingetManagerWpf.Services
         private readonly Dictionary<string, CacheEntry> _map = new Dictionary<string, CacheEntry>(StringComparer.Ordinal);
         private readonly List<CacheEntry> _ordered = new List<CacheEntry>();
 
+        /// <summary>有线程正在锁外写盘（同一时刻只允许一个）。</summary>
+        private bool _saving;
+
+        /// <summary>写盘期间又来了新的 Put，需要在本次写完之后补写一次。</summary>
+        private bool _dirty;
+
         /// <summary>构造并立刻从磁盘载入；<paramref name="ttlDays"/> 可省略（默认 90 天）。</summary>
         /// <param name="ttlDays">
         /// 判定有效期（天）；<c>&lt;= 0</c> 表示永不过期。默认 90，声明为可选参数是为了
@@ -113,7 +119,24 @@ namespace WingetManagerWpf.Services
             }
         }
 
-        /// <summary>写入并立即落盘（原子写；失败只记日志）。</summary>
+        /// <summary>
+        /// 写入并尽快落盘（原子写；失败只记日志）。
+        /// <para>
+        /// 为什么不能持锁写盘：整文件序列化 + <c>Flush(true)</c>（真实 fsync，毫秒级）如果发生在
+        /// <c>_sync</c> 里，UI 线程每次 <see cref="Get"/> 都得排在它后面 —— 富化每核查一个包就
+        /// Put 一次，界面上就是接连不断的卡顿。所以这里锁内**只**更新字典并做一份内存快照，
+        /// 序列化与写盘全部放到锁外。
+        /// </para>
+        /// <para>
+        /// 为什么不是一个定时器批量写：富化随时可能被新扫描取消，攒着不写会丢掉刚查出来的结论。
+        /// 所以语义仍是「Put 之后尽快落盘」，只是多了两层保护：
+        /// <list type="bullet">
+        /// <item><c>_saving</c>：同一时刻只允许一个线程写盘，避免两次 Save 交错写同一个目标文件；</item>
+        /// <item><c>_dirty</c>：写盘期间来的 Put 只置脏标记，本轮写完之后**补写一次**，
+        /// 保证「最后一次 Put 的内容一定在盘上」。</item>
+        /// </list>
+        /// </para>
+        /// </summary>
         public void Put(string packageId, bool dep)
         {
             if (string.IsNullOrEmpty(packageId))
@@ -139,7 +162,52 @@ namespace WingetManagerWpf.Services
                     _ordered.Add(entry);
                 }
 
-                Save();
+                _dirty = true;
+            }
+
+            FlushToDisk();
+        }
+
+        /// <summary>
+        /// 把当前字典写盘（锁外执行）。返回时保证「调用那一刻之前的所有 Put 都已落盘」。
+        /// <para>
+        /// 循环的意义：写盘期间可能又有 Put 把 <c>_dirty</c> 置回来，那就再写一次。
+        /// 同一时刻最多一个线程在写（<c>_saving</c> 守卫生效），所以不会出现两次 Save
+        /// 交错覆盖同一目标文件；另一个线程发现 <c>_saving</c> 已置位就直接返回，
+        /// 把补写交给正在写的那个线程。
+        /// </para>
+        /// </summary>
+        private void FlushToDisk()
+        {
+            while (true)
+            {
+                JsonValue snapshot;
+                lock (_sync)
+                {
+                    if (!_dirty || _saving)
+                    {
+                        // 没脏（别人刚写完含本次内容）或别人正在写（它写完会看到脏标记）
+                        return;
+                    }
+
+                    _saving = true;
+                    _dirty = false;
+                    // 快照必须在锁内做：CacheEntry 是可变对象，锁外遍历等于读半个状态。
+                    // 这一步是纯内存构造，比写盘便宜两个数量级。
+                    snapshot = BuildSnapshot();
+                }
+
+                try
+                {
+                    WriteSnapshot(snapshot);
+                }
+                finally
+                {
+                    lock (_sync)
+                    {
+                        _saving = false;
+                    }
+                }
             }
         }
 
@@ -230,7 +298,32 @@ namespace WingetManagerWpf.Services
             }
         }
 
-        private void Save()
+        /// <summary>
+        /// 把当前状态做成 JSON 树。**必须在 <c>_sync</c> 里调用**（遍历的是可变的
+        /// <c>_ordered</c> 与 <c>CacheEntry</c>），但只做内存构造、不碰磁盘。
+        /// </summary>
+        private JsonValue BuildSnapshot()
+        {
+            JsonValue root = JsonValue.NewObject();
+            root.Set("schema", JsonValue.From(SchemaVersion));
+
+            JsonValue entries = JsonValue.NewObject();
+            for (int i = 0; i < _ordered.Count; i++)
+            {
+                CacheEntry entry = _ordered[i];
+                JsonValue item = JsonValue.NewObject();
+                // dep 必须是 JSON bool（写字符串会导致下次读取视为未命中，白查一遍）
+                item.Set("dep", JsonValue.From(entry.Dep));
+                item.Set("checkedAt", JsonValue.From(entry.CheckedAt ?? string.Empty));
+                entries.Set(entry.Id, item);
+            }
+
+            root.Set("entries", entries);
+            return root;
+        }
+
+        /// <summary>把快照原子写盘。**只在锁外调用**（内部有真实 fsync，会很慢）。</summary>
+        private void WriteSnapshot(JsonValue snapshot)
         {
             if (string.IsNullOrEmpty(_path))
             {
@@ -239,22 +332,7 @@ namespace WingetManagerWpf.Services
 
             try
             {
-                JsonValue root = JsonValue.NewObject();
-                root.Set("schema", JsonValue.From(SchemaVersion));
-
-                JsonValue entries = JsonValue.NewObject();
-                for (int i = 0; i < _ordered.Count; i++)
-                {
-                    CacheEntry entry = _ordered[i];
-                    JsonValue item = JsonValue.NewObject();
-                    // dep 必须是 JSON bool（写字符串会导致下次读取视为未命中，白查一遍）
-                    item.Set("dep", JsonValue.From(entry.Dep));
-                    item.Set("checkedAt", JsonValue.From(entry.CheckedAt ?? string.Empty));
-                    entries.Set(entry.Id, item);
-                }
-
-                root.Set("entries", entries);
-                AtomicFile.WriteJsonAtomic(_path, root);
+                AtomicFile.WriteJsonAtomic(_path, snapshot);
             }
             catch (Exception ex)
             {

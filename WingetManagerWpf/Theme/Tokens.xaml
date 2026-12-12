@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
     设计令牌（颜色 / 字体 / 字号 / 圆角 / 间距）—— v5「瑞士工作台」重设计。
 
@@ -28,17 +28,10 @@
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- ══════════════ 颜色（Color，写渐变/动画时要用） ══════════════ -->
-    <Color x:Key="Color.Accent">#FF0B5CAB</Color>
-    <Color x:Key="Color.AccentDeep">#FF084A8C</Color>
-    <Color x:Key="Color.Accent2">#FF3C86C9</Color>
-    <Color x:Key="Color.Bg">#FFF4F5F7</Color>
     <!-- 分组头/吸顶头的底色渐变端点（GradientStop.Color 只吃 Color，不吃 Brush） -->
-    <Color x:Key="Color.HeadTop">#FFF7F9FB</Color>
-    <Color x:Key="Color.HeadBot">#FFF7F8FA</Color>
     <!-- 阴影色（对话框/工具条 DropShadowEffect 的 Color 属性） -->
     <Color x:Key="Color.ShadowFx">#FF101828</Color>
     <!-- 键盘焦点环（GradientStop/Effect 只吃 Color 的场合） -->
-    <Color x:Key="Color.FocusRing">#FF0B5CAB</Color>
 
     <!-- ══════════════ 表面与中性色 ══════════════ -->
     <SolidColorBrush x:Key="Brush.Bg" Color="#FFF4F5F7" />
@@ -57,12 +50,10 @@
     <!-- ══════════════ 品牌色 ══════════════ -->
     <SolidColorBrush x:Key="Brush.Accent" Color="#FF0B5CAB" />
     <SolidColorBrush x:Key="Brush.AccentDeep" Color="#FF084A8C" />
-    <SolidColorBrush x:Key="Brush.Accent2" Color="#FF3C86C9" />
     <SolidColorBrush x:Key="Brush.AccentSoft" Color="#FFE8F1FB" />
     <SolidColorBrush x:Key="Brush.AccentLine" Color="#FFBFD6EC" />
     <!-- 渐变已退役（v4 起）：键名保留，值换成实色，hover 为 +1 档提亮 -->
     <SolidColorBrush x:Key="Brush.AccentGradient" Color="#FF0B5CAB" />
-    <SolidColorBrush x:Key="Brush.AccentGradientHover" Color="#FF0F6BC4" />
 
     <!-- ══════════════ 语义色 ══════════════ -->
     <SolidColorBrush x:Key="Brush.Warn" Color="#FF8A5A00" />
@@ -89,25 +80,11 @@
     <SolidColorBrush x:Key="Brush.TagSrcFg" Color="#FF0B5CAB" />
     <SolidColorBrush x:Key="Brush.TagSrcBg" Color="#FFE8F1FB" />
     <SolidColorBrush x:Key="Brush.TagSrcLine" Color="#FFC6DAEE" />
-    <SolidColorBrush x:Key="Brush.TagDimFg" Color="#FF6E7681" />
-    <SolidColorBrush x:Key="Brush.TagDimBg" Color="#FFF3F5F8" />
-    <SolidColorBrush x:Key="Brush.TagDimLine" Color="#FFE6E9ED" />
 
     <!-- ══════════════ 容器表面（工具条 / 输入框底） ══════════════ -->
-    <SolidColorBrush x:Key="Brush.Glass" Color="#FFFFFFFF" />
-    <SolidColorBrush x:Key="Brush.GlassBorder" Color="#FFE3E6EA" />
     <SolidColorBrush x:Key="Brush.GlassInput" Color="#FFFFFFFF" />
 
     <!-- ══════════════ 日志面板 ══════════════ -->
-    <SolidColorBrush x:Key="Brush.LogBg" Color="#FFFBFBFC" />
-    <SolidColorBrush x:Key="Brush.LogFg" Color="#FF2B3038" />
-    <SolidColorBrush x:Key="Brush.LogTs" Color="#FF8C939C" />
-    <SolidColorBrush x:Key="Brush.LogHead" Color="#FF4A5159" />
-    <SolidColorBrush x:Key="Brush.LogAct" Color="#FF5F6670" />
-    <SolidColorBrush x:Key="Brush.LogOk" Color="#FF107C10" />
-    <SolidColorBrush x:Key="Brush.LogSkip" Color="#FF0B5CAB" />
-    <SolidColorBrush x:Key="Brush.LogFail" Color="#FFC42B1C" />
-    <SolidColorBrush x:Key="Brush.LogDone" Color="#FF0B5CAB" />
 
     <!-- ══════════════ 滚动条 ══════════════ -->
     <SolidColorBrush x:Key="Brush.Scroll" Color="#FFC9CED5" />
@@ -115,13 +92,8 @@
 
     <!-- ══════════════ 胶囊 / 头部条带 / 骨架屏 ══════════════ -->
     <SolidColorBrush x:Key="Brush.ChipBg" Color="#FFEFF1F4" />
-    <SolidColorBrush x:Key="Brush.HeadTop" Color="#FFFAFBFC" />
-    <SolidColorBrush x:Key="Brush.HeadBot" Color="#FFF7F8FA" />
     <SolidColorBrush x:Key="Brush.PillRing" Color="#FFE3E6EA" />
-    <SolidColorBrush x:Key="Brush.PillRingFull" Color="#FF0B5CAB" />
     <SolidColorBrush x:Key="Brush.PillFill" Color="#FFDCEAF8" />
-    <SolidColorBrush x:Key="Brush.GradH1" Color="#FFFAFBFC" />
-    <SolidColorBrush x:Key="Brush.GradH2" Color="#FFF4F6F8" />
     <SolidColorBrush x:Key="Brush.Skel1" Color="#FFE6E8EC" />
     <SolidColorBrush x:Key="Brush.Skel2" Color="#FFF1F3F5" />
 
@@ -141,7 +113,6 @@
     <SolidColorBrush x:Key="Brush.BarText2" Color="#FF565E68" />
     <SolidColorBrush x:Key="Brush.BarLine" Color="#FFE3E6EA" />
     <SolidColorBrush x:Key="Brush.BarHover" Color="#FFF5F7FA" />
-    <SolidColorBrush x:Key="Brush.BarOnSelected" Color="#FFEFF1F4" />
 
     <!--
         命令条里的分段器轨道与选中底（三层明度差拉开，
@@ -170,7 +141,6 @@
     </LinearGradientBrush>
 
     <!-- 状态条 / Toast -->
-    <SolidColorBrush x:Key="Brush.ToastOk" Color="#FF107C10" />
 
     <!-- ══════════════ 字号档位（标题栏 / 分段器 / 状态条 / 微字） ══════════════ -->
     <!-- v5：10.5 一类微字统一提到 11——10.5 在 125% DPI 下会落在半像素上发虚 -->
@@ -198,23 +168,18 @@
           14        窗口标题
         · 全部取 0.5 的倍数，保证 100%/125%/150% 缩放下不出现半像素模糊
     -->
-    <sys:Double x:Key="FontSize.Title">15</sys:Double>
-    <sys:Double x:Key="FontSize.Sub">12.5</sys:Double>
     <sys:Double x:Key="FontSize.Row">13.5</sys:Double>
     <sys:Double x:Key="FontSize.RowId">11.5</sys:Double>
     <sys:Double x:Key="FontSize.Tag">11</sys:Double>
-    <sys:Double x:Key="FontSize.Log">11.5</sys:Double>
 
     <!-- 兼容旧键名（对话框标题 / 统计数字 / 正文 / 辅助 / 小字） -->
     <sys:Double x:Key="FontSize.DialogTitle">20</sys:Double>
-    <sys:Double x:Key="FontSize.Stat">22</sys:Double>
     <sys:Double x:Key="FontSize.Body">13</sys:Double>
     <sys:Double x:Key="FontSize.Aux">12.5</sys:Double>
     <sys:Double x:Key="FontSize.Small">12</sys:Double>
 
     <sys:Double x:Key="FontSize.StatsNumber">22</sys:Double>
     <sys:Double x:Key="FontSize.Chip">11.5</sys:Double>
-    <sys:Double x:Key="FontSize.Bottom">12.5</sys:Double>
 
     <!-- ══════════════ 圆角 ══════════════ -->
     <!-- v5 圆角阶：10 / 6 / 4（窗口与卡片 10、控件 6、标签 4、胶囊全圆） -->
@@ -222,38 +187,20 @@
     <CornerRadius x:Key="Corner.Bar">6</CornerRadius>
     <CornerRadius x:Key="Corner.Row">6</CornerRadius>
     <CornerRadius x:Key="Corner.Tag">4</CornerRadius>
-    <CornerRadius x:Key="Corner.Pill">11</CornerRadius>
     <CornerRadius x:Key="Corner.Inner">8</CornerRadius>
 
     <!-- ══════════════ 间距（4px 栅格） ══════════════ -->
-    <sys:Double x:Key="Space.Page">16</sys:Double>
-    <sys:Double x:Key="Space.Card">16</sys:Double>
-    <sys:Double x:Key="Space.Row">8</sys:Double>
-
-    <!--
-        ══════════════ 响应式页面边距 ══════════════
-        MainWindow.xaml 用 DynamicResource 引用这组 Thickness；
-        v3 把它固定成 16（不随窗宽换挡，避免窗口「抖」），
-        compact 版仍保留数值，供设计器预览与未来窄窗方案使用。
-    -->
-    <Thickness x:Key="Thickness.Page">16,0,16,0</Thickness>
-    <Thickness x:Key="Thickness.PageTop">16,12,16,0</Thickness>
-    <Thickness x:Key="Thickness.PageGap">16,10,16,0</Thickness>
-    <Thickness x:Key="Thickness.PageCompact">14,0,14,0</Thickness>
-    <Thickness x:Key="Thickness.PageTopCompact">14,8,14,0</Thickness>
-    <Thickness x:Key="Thickness.PageGapCompact">14,8,14,0</Thickness>
+    <!-- v5 起页面边距固定为 Metrics.PagePadding（16），不再有 Thickness.* / Space.* 令牌：
+         它们曾经以 DynamicResource 引用过，后来全部改成字面量或 Metrics 常量，
+         留着就是「改了没人读」的幽灵键，本轮已清。 -->
 
     <!--
         ══════════════ 关于「没有被引用的令牌」 ══════════════
-        下列令牌当前没有任何 StaticResource / TryFindResource 引用，但**不要删**：
-        它们是设计令牌契约的一部分（docs/ARCHITECTURE.md §3 的令牌表 +
-        静态自查的 REQUIRED_TOKEN_KEYS），删掉会让自查直接 FAIL，
-        也会让「改主题只改 Tokens」这条约定失效（例如 Color.* 是给后续画笔代码取值用的口径）。
-
-        Color.AccentDeep / Color.Accent2 / Color.Bg
-        Brush.Accent2 / Brush.HeadTop / Brush.HeadBot / Brush.GradH1 / Brush.GradH2
-        Brush.TagDim* / Brush.WarnLine / Brush.PillFill(schema 预留)
-        FontSize.Sub / Space.Page / Space.Card / Space.Row
+        v2/v3/v4 时代这里登记过一批「契约令牌」（Color.*、Brush.TagDim*、Thickness.Page* 等），
+        理由是把键名先定死、改主题只改本文件。实测这些键**全仓零引用**（连 x:Static、
+        TryFindResource、代码里字符串拼 key 都逐个搜过），属于纯死令牌：留着只会让
+        「这个键到底谁在用」永远没有答案，也会让 qa_verify 的 RES-UNUSED 淹掉真问题。
+        本轮已全部删除；新增令牌请顺手带上第一个使用点。
     -->
 
 </ResourceDictionary>

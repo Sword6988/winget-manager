@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    无边框对话框的统一外壳（v6 抽公共件）。
+
+    三个对话框（导出 / 关于 / winget 引导）原来各写一份几乎逐字的「自绘标题栏 +
+    关闭按钮 + 拖动」，加上主窗口那一份，同一段代码在仓库里出现四次。
+    现在外壳只有这里一份：
+      · Card      外层阴影卡片（DialogSizer 量高度要的就是它）
+      · Title     大标题（20 Bold），留空则整行不占高度
+      · Subtitle  标题下方的小字（版本号 / 应用名），留空则隐藏
+      · HeaderIcon 标题左侧的自定义图标位（「关于」的品牌标）
+      · CloseGlyph 关闭按钮字形（由各对话框传 Glyph.Window.Close）
+      · DragAnywhere 是否允许从正文区拖动整窗
+    正文放进 DialogChrome.Body。
+
+    注意：拖动事件在 .xaml.cs 里接线，不在本文件写 MouseLeftButtonDown="..." ——
+    这里只是布局，不引入事件处理器，模板/控件的职责边界更清楚。
+-->
+<UserControl x:Class="WingetManagerWpf.Controls.DialogChrome"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource FontFamily.Ui}"
+             TextOptions.TextFormattingMode="Ideal"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+
+    <Border x:Name="RootBorder"
+            Margin="18"
+            Background="{StaticResource Brush.Card}"
+            BorderBrush="{StaticResource Brush.Line}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource Corner.Card}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="26"
+                              ShadowDepth="8"
+                              Opacity="0.16"
+                              Color="{StaticResource Color.ShadowFx}" />
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- ══════════ 0. 标题区（可拖动） ══════════ -->
+            <Grid x:Name="TitleBarArea"
+                  Grid.Row="0"
+                  Margin="22,14,14,0"
+                  Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 自定义图标位：「关于」的品牌标从这里进来，其它对话框不用它 -->
+                <ContentControl x:Name="IconHost"
+                                Grid.Column="0"
+                                Margin="0,0,11,0"
+                                VerticalAlignment="Center"
+                                Focusable="False"
+                                IsTabStop="False"
+                                Visibility="Collapsed" />
+
+                <StackPanel x:Name="TitleHost" Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="TitleText"
+                               FontSize="{StaticResource FontSize.DialogTitle}"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource Brush.Text}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="SubtitleText"
+                               Margin="0,2,0,0"
+                               FontSize="{StaticResource FontSize.Chip}"
+                               Foreground="{StaticResource Brush.Muted2}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Button x:Name="CloseButton"
+                        Grid.Column="2"
+                        VerticalAlignment="Top"
+                        Style="{StaticResource Button.WindowButton}" />
+            </Grid>
+
+            <!-- ══════════ 1. 正文（各对话框自己的内容） ══════════ -->
+            <ContentControl x:Name="BodyHost"
+                            Grid.Row="1"
+                            Focusable="False" />
+        </Grid>
+    </Border>
+</UserControl>

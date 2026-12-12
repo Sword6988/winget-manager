@@ -13,12 +13,19 @@ namespace WingetManagerWpf.Core
     /// 严格 UTF-8 必须先于 GBK，否则 UTF-8 的字节流会被 936 解成乱码而不报错。
     /// </para>
     /// <para>
-    /// 为什么 GBK 有时要抢在 ANSI 前面：<c>Encoding.Default</c> 是「非 Unicode 程序的语言」
-    /// 决定的 ANSI 代码页，中文 Windows 上是 936，但英文/西文 Windows 上是 1252 —— 而
-    /// **单字节代码页永远不可能产出 U+FFFD**，它会把任何字节都映射成某个拉丁字符。
-    /// 于是 GBK 的中文输出被解成 "ÔËÐÐ¿â" 这种看着「成功」的乱码，且没有任何异常可抓。
-    /// 这类代码页（<see cref="Encoding.IsSingleByte"/>）与 UTF-8 页面（65001，见下）
-    /// 根本装不下汉字，此时先试严格 GBK 只会更好，不会更差。
+    /// 为什么 GBK 在**某些**情况下要抢在 ANSI 前面：<c>Encoding.Default</c> 是「非 Unicode
+    /// 程序的语言」决定的 ANSI 代码页。系统若开了「Beta: 使用 UTF-8 提供全球语言支持」，
+    /// 默认代码页就是 65001，此时 <c>GetString</c> **不抛异常**，只会把 GBK 字节解成一串
+    /// U+FFFD（替换字符）。这种「静默乱码」比异常更糟 —— 它会提前 return，把下面真正的
+    /// GBK 兜底整段跳过，于是 winget 的中文输出在界面上变成一片「口口口」。
+    /// 所以在 65001 上先把严格 GBK 试掉。
+    /// </para>
+    /// <para>
+    /// 为什么**只**在 65001 上抢（早先是「单字节页也抢」）：严格 GBK 对**成对**的高位字节
+    /// 不会抛异常，于是 cp1252 的西欧文本（<c>déjà</c> = 0xE9 0x6A，恰好是一对合法 GBK 双字节）
+    /// 会被静默解成汉字。这是反方向的「成功乱码」——ANSI 装不下汉字所以要抢 GBK 的理由，
+    /// 在「输入本来就是 ANSI 文本」时并不成立。65001 之外一律先试 ANSI：cp936 系统上
+    /// ANSI 本身就是 GBK（行为完全不变），cp1252 系统上则保住了真正的西文文本。
     /// </para>
     /// <para>
     /// 显示宽度是 <c>winget list</c> 切列的基础：汉字/全角占 2 列、组合字符占 0 列、
@@ -93,10 +100,10 @@ namespace WingetManagerWpf.Core
 
             string text;
 
-            // ② ANSI 代码页装不下汉字时（单字节页 1252/437/850… 或 UTF-8 页 65001），
-            //    先把严格 GBK 试掉。这一步必须在 ③ 之前，否则 ③ 会用一个「解得出字符
-            //    但全是乱码」的结果提前 return（单字节页不产 U+FFFD，守卫拦不住）。
-            if (StrictGbk != null && AnsiCannotCarryChinese(ansi))
+            // ② 只有 UTF-8 代码页（65001）才先把严格 GBK 试掉。
+            //    理由见类注释：65001 下 ANSI 必产 U+FFFD 且会提前 return，必须让 GBK 抢在前面；
+            //    而 936/1252/932 这些代码页上先试 ANSI 更安全（936 本身就是 GBK，1252 保住西文）。
+            if (StrictGbk != null && PreferGbkOverAnsi(ansi))
             {
                 try
                 {
@@ -148,15 +155,17 @@ namespace WingetManagerWpf.Core
         }
 
         /// <summary>
-        /// 该 ANSI 代码页是否能表示汉字。单字节页（1252/437/850…）与 UTF-8 页（65001）
-        /// 一律不能 —— 前者没有汉字码位，后者拿到的是「已确认不是合法 UTF-8」的字节。
-        /// 932/936/949/950/54936 这类双字节页保持原有顺序，不改变既有行为。
+        /// 是否让严格 GBK 抢在 ANSI 前面。<para>
+        /// 只在 UTF-8 代码页（65001）上成立：那里 ANSI 解码必产 U+FFFD 且会提前 return，
+        /// 不抢就等于把 GBK 兜底整段跳过。其余代码页（936/932/949/950/1252…）一律先试 ANSI ——
+        /// 936 本身就是 GBK，行为不变；1252 这类单字节页则避免把成对高位字节的西文
+        /// 静默解成汉字（反方向的「成功乱码」）。
+        /// </para>
         /// </summary>
-        private static bool AnsiCannotCarryChinese(Encoding ansi)
+        private static bool PreferGbkOverAnsi(Encoding ansi)
         {
-            return ansi.IsSingleByte || ansi.CodePage == 65001;
+            return ansi != null && ansi.CodePage == 65001;
         }
-
 
         /// <summary>
         /// 文本里是否含 Unicode 替换字符（U+FFFD）。有就说明这一档解码已经失真 ——

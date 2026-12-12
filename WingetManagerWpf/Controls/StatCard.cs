@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using WingetManagerWpf.Core;
@@ -112,10 +111,12 @@ namespace WingetManagerWpf.Controls
             double numberSize = ThemeLookup.GetDouble(this, "FontSize.StatsNumber", 23);
             double captionSize = ThemeLookup.GetDouble(this, "FontSize.Small", 11.7);
 
-            FormattedText numberText = Build(Value ?? "0", family, numberSize, FontWeights.Bold,
-                                             number, width - 24, ThemeLookup.GetPixelsPerDip(this));
-            FormattedText captionText = Build(Caption ?? string.Empty, family, captionSize, FontWeights.Normal,
-                                              muted, width - 24, ThemeLookup.GetPixelsPerDip(this));
+            // 两张文字都走 TextDraw：DPI、裁剪宽度（卡片内宽减左右各 12）只在一处定义
+            double pixelsPerDip = ThemeLookup.GetPixelsPerDip(this);
+            FormattedText numberText = TextDraw.Build(Value ?? "0", family, numberSize, FontWeights.Bold,
+                                                      number, width - 24, pixelsPerDip);
+            FormattedText captionText = TextDraw.Build(Caption ?? string.Empty, family, captionSize, FontWeights.Normal,
+                                                       muted, width - 24, pixelsPerDip);
 
             // 数字与说明按「数字在下、说明紧跟」排；卡片只有 70 高，
             // 把光标位从数字基线开始累加最省心（不依赖字体度量差异）
@@ -123,30 +124,6 @@ namespace WingetManagerWpf.Controls
             drawingContext.DrawText(numberText, new Point(14, y));
             y += numberText.Height + 1;
             drawingContext.DrawText(captionText, new Point(14, y));
-        }
-
-        private static FormattedText Build(string text, FontFamily family, double size, FontWeight weight,
-                                           Brush brush, double maxWidth, double pixelsPerDip)
-        {
-            var typeface = new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal);
-            var formatted = new FormattedText(
-                string.IsNullOrEmpty(text) ? string.Empty : text,
-                CultureInfo.CurrentUICulture,
-                FlowDirection.LeftToRight,
-                typeface,
-                size,
-                brush,
-                // 带 PixelsPerDip：不传时按 1.0 量字，高缩放屏上「数字 + 说明」会挤在一起
-                pixelsPerDip);
-
-            if (maxWidth > 0)
-            {
-                formatted.MaxTextWidth = maxWidth;
-                formatted.MaxLineCount = 1;
-                formatted.Trimming = TextTrimming.CharacterEllipsis;
-            }
-
-            return formatted;
         }
 
         private void OnMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)

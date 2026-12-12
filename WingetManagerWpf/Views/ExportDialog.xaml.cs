@@ -80,8 +80,9 @@ namespace WingetManagerWpf.Views
 
             Title = Strings.ExportTitle;
             // 顶栏写应用名、正文大标题写动作（导出配置）：
-            // 两处都写「导出配置」会让同一个词在 20px 内出现两次，读起来像标题没设好
-            TitleText.Text = Strings.WindowTitle;
+            // 两处都写「导出配置」会让同一个词在 20px 内出现两次，读起来像标题没设好。
+            // 外壳的 Title（20 号）留空不用，只填 Subtitle（11.5 次级灰）。
+            Chrome.Subtitle = Strings.WindowTitle;
             FormTitle.Text = Strings.ExportTitle;
             FormDesc.Text = Strings.ExportDescription(_selected.Count);
 
@@ -92,20 +93,20 @@ namespace WingetManagerWpf.Views
             OpenFolderLabel.Text = Strings.ExportOpenFolder;
             BatTipText.Text = Strings.ExportSuccessBatTip;
             ListTipText.Text = Strings.ExportSuccessListTip;
+            ScriptWarnText.Text = Strings.ExportRestoreScriptMissing;
 
             // 「导出后打开文件夹」默认勾选：用户导出完最想干的事就是去看看文件在不在
             OpenFolderCheck.IsChecked = true;
 
             ChangeButton.Click += OnChangeClick;
             CancelButton.Click += delegate { Close(); };
-            TitleCloseButton.Click += delegate { Close(); };
             PrimaryButton.Click += OnPrimaryClick;
             CloseButton.Click += OnCloseClick;
             PreviewKeyDown += OnPreviewKeyDown;
 
             // 首帧量准高度（SizeToContent=Manual）：无边框透明窗用 SizeToContent=Height
             // 会先按 XAML 初值显示一帧、再跳到内容高度
-            Loaded += delegate { DialogSizer.FitToContent(this, RootBorder); };
+            Loaded += delegate { DialogSizer.FitToContent(this, Chrome.Card); };
 
             string start = initialPath;
             if (string.IsNullOrEmpty(start))
@@ -130,7 +131,15 @@ namespace WingetManagerWpf.Views
             UpdateHint();
         }
 
-        /// <summary>按「目标是否存在 / 文件名是否合法」刷新 hint 与主按钮文案。</summary>
+        /// <summary>
+        /// 按「目标是否存在 / 文件名是否合法 / 文件名能否转 GBK」刷新 hint 与主按钮文案。
+        /// <para>
+        /// GBK 预检放在这里（而不是等写盘时失败）：恢复脚本是 <c>chcp 936</c> 的 bat，
+        /// 文件名里有 GBK 编不出来的字符时，三产物里的 bat 直接生不出来。用户当时只看到
+        /// 「导出完成」，等重装系统才发现少了一个文件 —— 所以要在点「导出」之前就拦住，
+        /// 并且「改了名 / 换了目录」之后要能自动恢复可用（本方法会走到末尾的 IsEnabled = true）。
+        /// </para>
+        /// </summary>
         private void UpdateHint()
         {
             if (_exporting)
@@ -140,8 +149,17 @@ namespace WingetManagerWpf.Views
 
             if (HasInvalidFileName(_destPath))
             {
-                HintText.Foreground = BrushOf("Brush.Err", Brushes.IndianRed);
+                HintText.Foreground = ThemeLookup.GetBrush(this, "Brush.Err", Brushes.IndianRed);
                 HintText.Text = Strings.ExportInvalidFileName;
+                PrimaryButton.IsEnabled = false;
+                PrimaryButton.Content = Strings.ExportButtonNow;
+                return;
+            }
+
+            if (!IsGbkEncodable(StrictFileNameOf(_destPath)))
+            {
+                HintText.Foreground = ThemeLookup.GetBrush(this, "Brush.Err", Brushes.IndianRed);
+                HintText.Text = Strings.ExportFilenameGbkInvalid;
                 PrimaryButton.IsEnabled = false;
                 PrimaryButton.Content = Strings.ExportButtonNow;
                 return;
@@ -169,8 +187,8 @@ namespace WingetManagerWpf.Views
 
             HintText.Text = builder.ToString();
             HintText.Foreground = exists
-                ? BrushOf("Brush.Warn", Brushes.DarkGoldenrod)
-                : BrushOf("Brush.Muted2", Brushes.Gray);
+                ? ThemeLookup.GetBrush(this, "Brush.Warn", Brushes.DarkGoldenrod)
+                : ThemeLookup.GetBrush(this, "Brush.Muted2", Brushes.Gray);
             PrimaryButton.Content = exists ? Strings.ExportButtonOverwrite : Strings.ExportButtonNow;
             PrimaryButton.IsEnabled = true;
         }
@@ -228,7 +246,8 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
-            if (HasInvalidFileName(_destPath))
+            // 双击/回车也可能绕过 UpdateHint：这里再确认一次（非法名与 GBK 都拦住）
+            if (HasInvalidFileName(_destPath) || !IsGbkEncodable(StrictFileNameOf(_destPath)))
             {
                 UpdateHint();
                 return;
@@ -245,7 +264,7 @@ namespace WingetManagerWpf.Views
             PrimaryButton.IsEnabled = false;
             ChangeButton.IsEnabled = false;
             CancelButton.IsEnabled = false;
-            HintText.Foreground = BrushOf("Brush.Muted2", Brushes.Gray);
+            HintText.Foreground = ThemeLookup.GetBrush(this, "Brush.Muted2", Brushes.Gray);
             HintText.Text = Strings.ExportBusy;
             Mouse.OverrideCursor = Cursors.Wait;
 
@@ -316,7 +335,7 @@ namespace WingetManagerWpf.Views
             PrimaryButton.IsEnabled = true;
             ChangeButton.IsEnabled = true;
             CancelButton.IsEnabled = true;
-            HintText.Foreground = BrushOf("Brush.Err", Brushes.IndianRed);
+            HintText.Foreground = ThemeLookup.GetBrush(this, "Brush.Err", Brushes.IndianRed);
             HintText.Text = userMessage;
 
             bool exists = false;
@@ -372,13 +391,60 @@ namespace WingetManagerWpf.Views
                 }
             }
 
-            // 没生成 bat（GBK 编码失败）或没有不可重装包时不摆对应提示，免得指路指空
-            BatTipText.Visibility = hasBat ? Visibility.Visible : Visibility.Collapsed;
+            // 没生成 bat（GBK 编码失败）或没有不可重装包时不摆对应提示，免得指路指空。
+            // RestoreScriptMissing 与 hasBat 理论上互斥（写失败就不会进 Files），但「缺件还教用户
+            // 双击 bat」是这版最贵的一句谎，所以两个判据都过一遍：任一不成立就不摆。
+            bool showBatTip = hasBat && !result.RestoreScriptMissing;
+            BatTipText.Visibility = showBatTip ? Visibility.Visible : Visibility.Collapsed;
             ListTipText.Visibility = hasList ? Visibility.Visible : Visibility.Collapsed;
+
+            // 缺件必须明说：v2 只用 hasBat 把「怎么用 bat」那一行藏掉，
+            // 用户读到的仍是「导出完成」，直到重装系统才发现没有恢复脚本。
+            ScriptWarnText.Visibility = result.RestoreScriptMissing ? Visibility.Visible : Visibility.Collapsed;
+            BuildWarningRows(result.Warnings);
 
             // 成功页通常比表单页高（多出徽章 + 文件清单 + 双提示）：
             // 不重算高度会把底部的「关闭」按钮裁掉，用户就没法收尾了
-            DialogSizer.FitToContent(this, RootBorder);
+            DialogSizer.FitToContent(this, Chrome.Card);
+        }
+
+        /// <summary>
+        /// 次级告警按「一条一行、前面一个点」列出（颜色用次级灰：它们不阻断导出）。
+        /// 没有告警就整块不占位。
+        /// </summary>
+        private void BuildWarningRows(IList<string> warnings)
+        {
+            WarnListHost.Children.Clear();
+
+            if (warnings == null || warnings.Count == 0)
+            {
+                WarnListHost.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            Brush brush = ThemeLookup.GetBrush(this, "Brush.Muted2", Brushes.Gray);
+
+            for (int i = 0; i < warnings.Count; i++)
+            {
+                string line = warnings[i];
+                if (string.IsNullOrEmpty(line))
+                {
+                    continue;
+                }
+
+                var text = new TextBlock();
+                text.Text = "· " + line;
+                text.TextWrapping = TextWrapping.Wrap;
+                text.LineHeight = 19;
+                text.FontSize = FileRowFontSize;
+                text.Foreground = brush;
+                text.Margin = new Thickness(0, i == 0 ? 0 : 3, 0, 0);
+                WarnListHost.Children.Add(text);
+            }
+
+            WarnListHost.Visibility = WarnListHost.Children.Count > 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         private void BuildFileRows(ExportResult result)
@@ -389,9 +455,9 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
-            FontFamily mono = Res<FontFamily>("FontFamily.Mono", new FontFamily("Consolas"));
-            Brush kindBrush = BrushOf("Brush.Muted2", Brushes.Gray);
-            Brush nameBrush = BrushOf("Brush.Muted", Brushes.DimGray);
+            FontFamily mono = ThemeLookup.GetFontFamily(this, "FontFamily.Mono", new FontFamily("Consolas"));
+            Brush kindBrush = ThemeLookup.GetBrush(this, "Brush.Muted2", Brushes.Gray);
+            Brush nameBrush = ThemeLookup.GetBrush(this, "Brush.Muted", Brushes.DimGray);
 
             for (int i = 0; i < result.Files.Count; i++)
             {
@@ -500,7 +566,7 @@ namespace WingetManagerWpf.Views
                 }
 
                 var startInfo = new ProcessStartInfo();
-                startInfo.FileName = "explorer.exe";
+                startInfo.FileName = SystemTools.Explorer;
                 startInfo.Arguments = "\"" + directory + "\"";
                 startInfo.UseShellExecute = true;
                 Process.Start(startInfo);
@@ -512,23 +578,8 @@ namespace WingetManagerWpf.Views
         }
 
         // ══════════════════════════ 窗口行为 ══════════════════════════
-
-        private void OnTitleBarMouseDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.ButtonState != MouseButtonState.Pressed)
-            {
-                return;
-            }
-
-            try
-            {
-                DragMove();
-            }
-            catch (InvalidOperationException)
-            {
-                // 鼠标已经抬起（快速点击）时 DragMove 会抛，忽略即可
-            }
-        }
+        // 拖动整窗、标题栏、关闭按钮都在 Controls/DialogChrome 里（三个对话框共用一份），
+        // 本类只留「导出进行中按 Esc 不关窗」这一条自己的规则。
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
@@ -613,18 +664,67 @@ namespace WingetManagerWpf.Views
             }
         }
 
-        private Brush BrushOf(string resourceKey, Brush fallback)
+        /// <summary>
+        /// 路径里的文件名部分；推不出来时返回空串（由调用方按「不拦」处理）。
+        /// 与 <see cref="HasInvalidFileName"/> 的取值口径保持一致：只看文件名，不看目录。
+        /// </summary>
+        private static string StrictFileNameOf(string path)
         {
-            object value = TryFindResource(resourceKey);
-            Brush brush = value as Brush;
-            return brush != null ? brush : fallback;
+            if (string.IsNullOrEmpty(path))
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                return Path.GetFileName(path) ?? string.Empty;
+            }
+            catch (ArgumentException)
+            {
+                return string.Empty;
+            }
         }
 
-        private T Res<T>(string resourceKey, T fallback) where T : class
+        /// <summary>
+        /// 文件名能否用 GBK（代码页 936）编码。
+        /// <para>
+        /// 恢复脚本是 <c>chcp 936</c> 的 bat，文件名要原样写进脚本的注释与 <c>cd</c> 路径；
+        /// 含 GBK 编不出来的字符（例如 emoji、部分生僻字）时脚本生成必然失败。
+        /// 这里用 <see cref="EncoderFallback.ExceptionFallback"/> 试编一次 ——
+        /// 不抛异常就说明整串都能落到 GBK 字节。
+        /// </para>
+        /// <para>
+        /// 系统没装 936 代码页（极简镜像）时 <c>GetEncoding</c> 会抛
+        /// <see cref="ArgumentException"/> / <see cref="NotSupportedException"/>：
+        /// 这不是文件名的问题，按「放行」处理，真正的失败留给写盘阶段报。
+        /// </para>
+        /// </summary>
+        private static bool IsGbkEncodable(string fileName)
         {
-            object value = TryFindResource(resourceKey);
-            T typed = value as T;
-            return typed != null ? typed : fallback;
+            if (string.IsNullOrEmpty(fileName))
+            {
+                return true;
+            }
+
+            try
+            {
+                Encoding gbk = Encoding.GetEncoding(
+                    936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+                gbk.GetBytes(fileName);
+                return true;
+            }
+            catch (EncoderFallbackException)
+            {
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+            catch (NotSupportedException)
+            {
+                return true;
+            }
         }
     }
 }

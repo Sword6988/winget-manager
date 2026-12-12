@@ -24,10 +24,51 @@ namespace WingetManagerWpf.Core
         private static readonly object SyncRoot = new object();
         private static readonly string AppDataRoot = ResolveLocalAppData();
 
-        /// <summary>便携模式根目录（exe 所在目录）；null 表示非便携模式。</summary>
-        private static readonly string PortableRoot = ResolvePortableRoot();
+        // 便携判定的**延迟**结果：静态构造期一律不碰文件系统。
+        private static bool _portableResolved;
+        private static string _portableRoot;
 
         private static bool? _writable;
+
+        /// <summary>
+        /// 便携模式根目录（exe 所在目录）；<c>null</c> 表示非便携模式。
+        /// <para>
+        /// 为什么是延迟探测：判定默认要「在 exe 旁建 Data 并试写」，那是**有副作用**的
+        /// （探测文件建出来又删掉，目录则真的留在磁盘上）。早先这步写在静态字段初始化里，
+        /// 于是只要碰到 <see cref="AppPaths"/> 的任何成员就会执行 —— 包括用户明确
+        /// <c>WPM_PORTABLE=0</c> 想完全走用户目录的情况：exe 旁边照样凭空多出一个空
+        /// <c>Data</c> 目录（卸载时它就成了「删不掉的残留」）。
+        /// </para>
+        /// <para>
+        /// 现在改成「首次真正需要数据目录时才判一次，判完全程复用」：显式关闭便携时
+        /// 在 <see cref="ResolvePortableRoot"/> 里直接返回，连探测都不做；
+        /// 其余情况第一次读 <see cref="DataDir"/> / <see cref="IsPortable"/> 时才付代价。
+        /// 判据本身仍只算一次 —— exe 位置与目录写权限在进程生命周期内不会变。
+        /// </para>
+        /// </summary>
+        private static string PortableRoot
+        {
+            get
+            {
+                if (_portableResolved)
+                {
+                    return _portableRoot;
+                }
+
+                // lock 可重入：DataDir → PortableRoot → ResolvePortableRoot → CanWriteTo
+                // 这条链上不会有二次争用同一个线程，不会死锁
+                lock (SyncRoot)
+                {
+                    if (!_portableResolved)
+                    {
+                        _portableRoot = ResolvePortableRoot();
+                        _portableResolved = true;
+                    }
+
+                    return _portableRoot;
+                }
+            }
+        }
 
         /// <summary>本机 LOCALAPPDATA 根（带兜底，绝不返回空串）。</summary>
         public static string LocalAppDataRoot
@@ -124,7 +165,11 @@ namespace WingetManagerWpf.Core
             get { return Path.Combine(DataDir, "settings.json"); }
         }
 
-        /// <summary>数据目录是否可写（首次探测结果缓存，避免每次写文件都试一遍）。</summary>
+        /// <summary>
+        /// 数据目录是否可写。**只在首次判定**，之后一直沿用那个结论 ——
+        /// 可写性在进程生命周期内基本不会变，每次写文件前都试写一遍是纯粹的浪费；
+        /// 真的中途变成只读（U 盘拔出、权限被改），写入失败时各存储自己会降级到内存态。
+        /// </summary>
         public static bool DataDirWritable
         {
             get

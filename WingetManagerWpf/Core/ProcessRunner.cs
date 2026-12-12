@@ -379,7 +379,13 @@ namespace WingetManagerWpf.Core
 
             try
             {
-                var killInfo = new ProcessStartInfo("taskkill", "/F /T /PID " + processId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                // 必须用绝对路径（SystemTools.TaskKill = %SystemRoot%\System32\taskkill.exe）。
+                // 写裸 "taskkill" 时，UseShellExecute=false 走的是 CreateProcess 的搜索顺序
+                // 「exe 目录 → 当前目录 → 系统目录 → PATH」：便携模式下 exe 旁边就是可写目录，
+                // 放一个同名假 exe 就能借这条超时/取消兜底路径执行任意代码。
+                var killInfo = new ProcessStartInfo(
+                    SystemTools.TaskKill,
+                    "/F /T /PID " + processId.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true

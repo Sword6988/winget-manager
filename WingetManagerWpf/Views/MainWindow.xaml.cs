@@ -70,8 +70,12 @@ namespace WingetManagerWpf.Views
         private bool _narrow;
         private bool _closing;
 
-        /// <summary>关闭时等扫描收尾的上限（毫秒）。2s 是观感与「别留孤儿 winget」的折中。</summary>
-        private const int ScanShutdownWaitMs = 2000;
+        /// <summary>
+        /// 行右键菜单。整窗只此一份，打开时按当前行填内容（见 <c>OnRowMenuOpening</c>）。
+        /// 原来是每行 new 一个 <see cref="ContextMenu"/>（95 行 = 95 个菜单 + 500 个 MenuItem），
+        /// 每次整表重建都跟着重新分配一遍。
+        /// </summary>
+        private ContextMenu _rowMenu;
 
         /// <summary>是否正在等扫描收尾（防止 PushFrame 期间重入再等一遍）。</summary>
         private bool _waitingForScanShutdown;
@@ -185,11 +189,16 @@ namespace WingetManagerWpf.Views
             {
                 SearchBox.Clear();
                 _vm.ClearFilters();
-                SetView(ListViewMode.All);
+                SetView(PackageViewMode.All);
             };
 
             StickyHeader.RenderTransform = _stickyLift;
             StickyHeader.JumpRequested += delegate { ScrollToGroup(StickyHeader.GroupTitle); };
+
+            // 行右键菜单挂在列表容器上（唯一一份），由 OnRowMenuOpening 按当前行填内容
+            _rowMenu = new ContextMenu();
+            SectionsHost.ContextMenu = _rowMenu;
+            SectionsHost.ContextMenuOpening += OnRowMenuOpening;
         }
 
         private void RestoreWindowGeometry()
@@ -361,11 +370,20 @@ namespace WingetManagerWpf.Views
             }
         }
 
+        /// <summary>
+        /// 某个分组头要显示的「已勾选 / 可勾选」。
+        /// <para>
+        /// 走 <see cref="VisibilityQuery"/>（分组 = 本组，其余条件取当前搜索词与视图三态）：
+        /// 这样分组头的数字与它下面**真实可见的行数**一致。之前这里不带搜索/视图条件，
+        /// 搜索到 3 行时组头仍写 12/20，刷新一次就跳回全量。
+        /// </para>
+        /// </summary>
         private void CountGroupSelection(string group, out int selected, out int selectable)
         {
             selected = 0;
             selectable = 0;
 
+            VisibilityQuery query = _vm.BuildVisibilityQuery(group);
             IList<Package> packages = _vm.Packages;
             for (int i = 0; i < packages.Count; i++)
             {
@@ -375,7 +393,7 @@ namespace WingetManagerWpf.Views
                     continue;
                 }
 
-                if (!string.Equals(Groups.GroupOf(package), group, StringComparison.Ordinal))
+                if (!query.Matches(package))
                 {
                     continue;
                 }
@@ -462,23 +480,23 @@ namespace WingetManagerWpf.Views
                 return Strings.EmptyNoResult;
             }
 
-            if (_viewMode == ListViewMode.Selected
+            if (_vm.ViewMode == PackageViewMode.Selected
                 && string.Equals(category, Groups.Unsupported, StringComparison.Ordinal))
             {
                 return Strings.EmptyOnlySelectedUnsupported;
             }
 
-            if (_viewMode == ListViewMode.Selected && category.Length > 0)
+            if (_vm.ViewMode == PackageViewMode.Selected && category.Length > 0)
             {
                 return Strings.EmptyOnlySelectedInGroup(category);
             }
 
-            if (_viewMode == ListViewMode.Selected && keyword.Length == 0)
+            if (_vm.ViewMode == PackageViewMode.Selected && keyword.Length == 0)
             {
                 return Strings.EmptyViewSelected;
             }
 
-            if (_viewMode == ListViewMode.Unselected)
+            if (_vm.ViewMode == PackageViewMode.Unselected)
             {
                 // 「未选」为空不是错误，是任务完成——文案必须这么说，否则用户以为筛坏了
                 if (keyword.Length > 0 || category.Length > 0)
@@ -528,12 +546,12 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
-            IList<SearchToken> tokens = SearchQuery.Tokenize(_vm.SearchText);
             string[] keywords = _vm.HighlightKeywords;
 
+            // 可见集合判定由 ViewModel 给（分组 / 搜索 / 视图三态一处定义），
+            // 渲染、计数、批量勾选共用同一条谓词
             IList<GroupRender> sections = _presenter.Rebuild(
-                _vm.Packages, _vm.ActiveCategory, tokens, _viewMode,
-                _vm.CheckedMap, _vm.BuildExpandedMap());
+                _vm.Packages, _vm.BuildVisibilityQuery(), _vm.BuildExpandedMap());
 
             SectionsHost.Children.Clear();
             _rowByKey.Clear();
@@ -641,20 +659,68 @@ namespace WingetManagerWpf.Views
             };
 
             row.CopyRequested += delegate { CopyPackageId(captured); };
-            row.ContextMenu = BuildRowMenu(captured);
 
+            // 右键菜单不挂在行上：整窗共用 SectionsHost 的那一份，见 OnRowMenuOpening
             _rowByKey[package.Key] = row;
             _flatRows.Add(row);
             return row;
         }
 
-        private ContextMenu BuildRowMenu(Package package)
+        /// <summary>
+        /// 列表右键菜单打开时按鼠标下的那一行填内容。
+        /// <para>
+        /// 空白处（没有行）右键直接吞掉事件，行为与「以前只有行才有菜单」一致。
+        /// 菜单项每次打开重建（5 项）比每行各存一份（95 × 5）便宜得多。
+        /// </para>
+        /// </summary>
+        private void OnRowMenuOpening(object sender, ContextMenuEventArgs e)
         {
-            var menu = new ContextMenu();
-            if (package == null)
+            Package target = FindPackageAt(e.OriginalSource as DependencyObject);
+            if (target == null || _rowMenu == null)
             {
-                return menu;
+                e.Handled = true;
+                return;
             }
+
+            FillRowMenu(_rowMenu, target);
+        }
+
+        /// <summary>从命中元素向上找到那一行所绑定的包；找不到返回 null。</summary>
+        private static Package FindPackageAt(DependencyObject source)
+        {
+            DependencyObject current = source;
+            while (current != null)
+            {
+                var row = current as PackageRowControl;
+                if (row != null)
+                {
+                    return row.Package;
+                }
+
+                // 文本/图形等非 Visual 节点不参与向上遍历
+                var visual = current as Visual;
+                if (visual == null)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    current = VisualTreeHelper.GetParent(visual);
+                }
+                catch (InvalidOperationException)
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>按当前行重填共享菜单（内容与旧的每行菜单逐项一致）。</summary>
+        private void FillRowMenu(ContextMenu menu, Package package)
+        {
+            menu.Items.Clear();
 
             AddMenuItem(menu, Strings.MenuCopyPackageId, delegate
             {
@@ -704,8 +770,6 @@ namespace WingetManagerWpf.Views
                     row.ApplyCheckedState(_vm.IsChecked(package.Key));
                 }
             });
-
-            return menu;
         }
 
         private static void AddMenuItem(ContextMenu menu, string header, Action action)
@@ -1239,13 +1303,17 @@ namespace WingetManagerWpf.Views
             _settingsStore.Save(_settings);
         }
 
+        /// <summary>
+        /// 「关于」里的诊断信息。用户会把它整段贴到公开 issue 里，所以路径里的
+        /// 用户名必须换成占位符 —— 结构（顺序、条目、日志尾）保持原样，方便对照排查。
+        /// </summary>
         private string BuildDiagnosticText()
         {
             var builder = new StringBuilder();
             builder.AppendLine(Strings.WindowTitle + " " + AppVersion.Version + "（" + Strings.AppTag + "）");
-            builder.Append("winget：").Append(string.IsNullOrEmpty(_config.WingetExe) ? "未找到" : _config.WingetExe)
+            builder.Append("winget：").Append(string.IsNullOrEmpty(_config.WingetExe) ? "未找到" : RedactPath(_config.WingetExe))
                    .AppendLine("（版本 " + _vm.WingetVersion + "）");
-            builder.Append("数据目录：").AppendLine(AppPaths.DataDir);
+            builder.Append("数据目录：").AppendLine(RedactPath(AppPaths.DataDir));
             builder.Append("已安装 ").Append(_vm.TotalCount)
                    .Append(" 项，可重装 ").Append(_vm.ReinstallableCount)
                    .Append(" 项，已勾选 ").Append(_vm.SelectedCount).AppendLine(" 项");
@@ -1257,8 +1325,67 @@ namespace WingetManagerWpf.Views
                 IList<string> tail = _log.Tail(40);
                 for (int i = 0; i < tail.Count; i++)
                 {
-                    builder.AppendLine(tail[i]);
+                    builder.AppendLine(RedactPath(tail[i]));
                 }
+            }
+
+            return builder.ToString();
+        }
+
+        /// <summary>
+        /// 把用户目录/用户名替换成占位符：<c>%LOCALAPPDATA%</c> → <c>%USERPROFILE%</c> → <c>&lt;user&gt;</c>。
+        /// <para>
+        /// 顺序不能换：<c>AppData\Local</c> 在用户目录**里面**，先替换长的才能同时保住两级信息；
+        /// 最后那一步兜住「只剩一个裸用户名」的场合（临时目录、日志正文里的自报路径等）。
+        /// 便携模式下数据目录本来就在 exe 旁边，替换不到就不会动，不用特判。
+        /// </para>
+        /// </summary>
+        private static string RedactPath(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            string result = text;
+
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            result = ReplaceOrdinalIgnoreCase(result, localAppData, "%LOCALAPPDATA%");
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            result = ReplaceOrdinalIgnoreCase(result, userProfile, "%USERPROFILE%");
+
+            string userName = Environment.UserName;
+            if (!string.IsNullOrEmpty(userName))
+            {
+                result = ReplaceOrdinalIgnoreCase(result, userName, "<user>");
+            }
+
+            return result;
+        }
+
+        /// <summary>大小写不敏感替换（日志里的路径大小写未必与 API 返回的一致）。</summary>
+        private static string ReplaceOrdinalIgnoreCase(string text, string oldValue, string newValue)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(oldValue))
+            {
+                return text;
+            }
+
+            var builder = new StringBuilder(text.Length);
+            int index = 0;
+            while (true)
+            {
+                int hit = text.IndexOf(oldValue, index, StringComparison.OrdinalIgnoreCase);
+                if (hit < 0)
+                {
+                    builder.Append(text, index, text.Length - index);
+                    break;
+                }
+
+                builder.Append(text, index, hit - index);
+                builder.Append(newValue);
+                index = hit + oldValue.Length;
             }
 
             return builder.ToString();
@@ -1339,7 +1466,7 @@ namespace WingetManagerWpf.Views
                     TaskScheduler.FromCurrentSynchronizationContext());
 
                 var timeout = new DispatcherTimer(DispatcherPriority.Send);
-                timeout.Interval = TimeSpan.FromMilliseconds(ScanShutdownWaitMs);
+                timeout.Interval = TimeSpan.FromMilliseconds(Metrics.ScanShutdownWaitMs);
                 timeout.Tick += delegate
                 {
                     timeout.Stop();
