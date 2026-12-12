@@ -132,6 +132,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T61 NavigationStack 默认主页 / push / pop / 参数 / Reset", CaseNavigationStack);
             RunCase("T62 BusyGate 幂等置位与 Changed 只在意值时触发", CaseBusyGate);
             RunCase("T63 BuildRowModels 可绑定投影与 Rebuild 同构（勾选/折叠/搜索）", CaseBuildRowModels);
+            RunCase("T64 恢复脚本的环境探测与调用卫生（bat 审计 #6–#10）", CaseRestoreBatEnvHygiene);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -696,6 +697,46 @@ namespace WingetManagerWpf.SelfTest
             True(!text0.Contains("个来自微软商店"), "msstore=0 时无商店提示");
         }
 
+        /// <summary>
+        /// 按「整行命令」定位：返回以 <paramref name="commandPrefix"/> 开头的行的起始偏移，找不到 -1。
+        /// 只认行首——<c>rem</c>/<c>echo</c> 的说明文字里常出现同名字样，直接 IndexOf 会锚错行
+        /// （本项目已经因此误判过两次：`winget import` 撞上说明句、`winget pin remove` 撞上开场提示）。
+        /// </summary>
+        private static int CommandLineIndex(string text, string commandPrefix)
+        {
+            int index = 0;
+            while (index < text.Length)
+            {
+                int end = text.IndexOf("\r\n", index, StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    end = text.Length;
+                }
+
+                string line = text.Substring(index, end - index).TrimStart();
+                if (line.StartsWith(commandPrefix, StringComparison.Ordinal))
+                {
+                    return index;
+                }
+
+                index = end + 2;
+            }
+
+            return -1;
+        }
+
+        /// <summary>取 <paramref name="offset"/> 所在整行（不含行尾 CRLF）。</summary>
+        private static string LineAt(string text, int offset)
+        {
+            if (offset < 0 || offset >= text.Length)
+            {
+                return string.Empty;
+            }
+
+            int end = text.IndexOf("\r\n", offset, StringComparison.Ordinal);
+            return end < 0 ? text.Substring(offset) : text.Substring(offset, end - offset);
+        }
+
         private static int CountOccurrences(string text, string sub)
         {
             int count = 0;
@@ -862,7 +903,8 @@ namespace WingetManagerWpf.SelfTest
             int ps = text.IndexOf("Add-AppxPackage -Path 'https://", StringComparison.Ordinal);
             True(ps > 0, "预览版更新走 Add-AppxPackage -Path <https URI>（该参数接受 URI）");
             // 它失败不算致命（网络被拦 / 已是同版本），但必须可见：否则下一行「环境准备完成」会撒谎。
-            int check = text.IndexOf("if errorlevel 1 echo", StringComparison.Ordinal);
+            // 从 ps 之后开始找：文件头 chcp 那段也有一句 `if errorlevel 1 echo`，取全文第一处会锚错位置。
+            int check = text.IndexOf("if errorlevel 1 echo", ps, StringComparison.Ordinal);
             True(check > ps, "Add-AppxPackage 之后有 errorlevel 检查（失败要可见）");
             // 注意匹配的是命令行 `winget import -i`，不是第 30 行那句面向用户的说明文字
             True(text.IndexOf("winget import -i", StringComparison.Ordinal) > check,
@@ -889,6 +931,79 @@ namespace WingetManagerWpf.SelfTest
             True(text.IndexOf("导入未全部成功", StringComparison.Ordinal) > imp, "import 失败有明确提示");
             True(text.LastIndexOf("exit /b 1", StringComparison.Ordinal) > imp,
                  "import 失败以非零码退出（前面 winget 缺失那处 exit /b 1 不算）");
+        }
+
+        /// <summary>
+        /// 恢复脚本的「环境探测与调用卫生」（本轮 bat 审计 #6–#10）：<br/>
+        /// #6 管理员判定不能被 Server 服务状态带偏（net session 服务停掉时管理员也会失败）；<br/>
+        /// #7 脚本不能继承父 cmd 的 extensions / 延迟展开状态；<br/>
+        /// #8 winget install 在干净机器上缺 agreements 会停在交互提示上；<br/>
+        /// #9 chcp 936 有代码页依赖，改动要能还原；<br/>
+        /// #10 PowerShell 的 -ExecutionPolicy Bypass 是杀软高危特征，而 -Command 本就不受它约束。<br/>
+        /// 每条都只锚「整行命令」，不锚自然语言说明——模板里解释这些改动的 rem 会提到同样字样。
+        /// </summary>
+        private static void CaseRestoreBatEnvHygiene()
+        {
+            string text = Encoding.GetEncoding(936).GetString(ExportProfiles.BuildRestoreBat("apps.json", 3, 0));
+            True(!text.Contains("{{"), "占位符已全部替换（无残留 {{）");
+
+            // ── #7 显式 setlocal ────────────────────────────────────────────────
+            int setlocal = CommandLineIndex(text, "setlocal");
+            int chcpLine = CommandLineIndex(text, "chcp 936");
+            True(setlocal > 0, "#7 显式 setlocal（不继承父 cmd 状态）");
+            True(chcpLine > setlocal, "#7 setlocal 在 chcp 之前（代码页改动受 setlocal 保护）");
+            string setlocalText = LineAt(text, setlocal);
+            True(setlocalText.Contains("EnableExtensions"), "#7 显式 EnableExtensions");
+            True(setlocalText.Contains("DisableDelayedExpansion"),
+                 "#7 显式关延迟展开：路径/文件名里的 ! 不会被当变量吞掉");
+
+            // ── #9 chcp 936 的代码页依赖 ────────────────────────────────────────
+            True(LineAt(text, chcpLine).Contains(">nul 2>&1"),
+                 "#9 chcp 936 连 stderr 一起吞（否则精简系统会喷 Invalid code page）");
+            int capture = CommandLineIndex(text, "for /f");
+            True(capture > 0 && capture < chcpLine, "#9 改代码页之前先抓下旧值");
+            True(text.Contains("chcp 2^>nul") || LineAt(text, capture).Contains("chcp"),
+                 "#9 旧值来自 chcp 自身的输出（不写死 936/65001）");
+            Equal(3, CountOccurrences(text, "chcp %WP_OLDCP%"),
+                  "#9 三条出口（winget 缺失 / 导入失败 / 正常结束）都还原代码页");
+            True(text.Contains("if defined WP_OLDCP chcp"), "#9 抓不到旧值时还原语句自动 no-op");
+            True(text.Contains("本机没有 936 代码页"), "#9 没有 936 时明确提示（乱码但不中断）");
+
+            // ── #6 管理员判定：两个信号取并集 ───────────────────────────────────
+            int fltmc = CommandLineIndex(text, "fltmc");
+            int netSession = CommandLineIndex(text, "net session");
+            True(fltmc > 0, "#6 fltmc 参与探测（走筛选器管理器，不依赖 Server 服务）");
+            True(netSession > fltmc, "#6 fltmc 先探，net session 只作后备");
+            Equal(2, CountOccurrences(text, "if not errorlevel 1 set \"WP_IS_ADMIN=1\""),
+                  "#6 两个探测任一成功即视为管理员（不被服务状态误判）");
+            True(text.IndexOf("\r\n:admin_ok", StringComparison.Ordinal) > netSession,
+                 "#6 汇合点 :admin_ok 在两个探测之后");
+            True(text.Contains("if defined WP_IS_ADMIN goto :admin_done"), "#6 判定为管理员就跳过提示");
+            True(!text.Contains("net session >nul 2>nul\r\nif errorlevel 1 ("),
+                 "#6 不再单独拿 net session 当唯一依据（旧写法已移除）");
+
+            // ── #8 App Runtime 安装缺 agreements ────────────────────────────────
+            int runtime = CommandLineIndex(text, "winget install --id Microsoft.WindowsAppRuntime");
+            True(runtime > 0, "#8 App Runtime 安装行存在");
+            string runtimeText = LineAt(text, runtime);
+            True(runtimeText.Contains("--accept-package-agreements"),
+                 "#8 带 --accept-package-agreements（干净机器上不会停在交互提示）");
+            True(runtimeText.Contains("--accept-source-agreements"), "#8 带 --accept-source-agreements");
+            int preview = text.IndexOf("Add-AppxPackage -Path 'https://", StringComparison.Ordinal);
+            int runtimeCheck = text.IndexOf("if errorlevel 1 echo", runtime, StringComparison.Ordinal);
+            True(runtimeCheck > runtime && runtimeCheck < preview,
+                 "#8 App Runtime 之后、预览版之前有 errorlevel 检查（失败要可见）");
+
+            // ── #10 PowerShell 调用卫生 ─────────────────────────────────────────
+            int ps = CommandLineIndex(text, "powershell ");
+            True(ps > 0, "#10 powershell 调用行存在");
+            string psText = LineAt(text, ps);
+            True(!psText.Contains("-ExecutionPolicy"),
+                 "#10 去掉 -ExecutionPolicy Bypass（-Command 不受执行策略约束，白加只会触发杀软告警）");
+            True(psText.Contains("-NoProfile") && psText.Contains("-NonInteractive"),
+                 "#10 -NoProfile + -NonInteractive（不读用户 profile，也不挂起等输入）");
+            True(psText.Contains("Add-AppxPackage -Path 'https://aka.ms/getwingetpreview'"),
+                 "#10 URL 直传未被顺手改坏");
         }
 
         /// <summary>

@@ -1,5 +1,14 @@
 @echo off
-chcp 936 >nul
+rem 显式 setlocal：不继承父 cmd 的状态；关掉延迟展开，路径里的 ! 才不会被当成变量吞掉。
+setlocal EnableExtensions DisableDelayedExpansion
+rem 本脚本以 GBK 导出，控制台必须按 936 解释，否则中文全是乱码。
+rem 极少数精简/非中文系统没有 936 代码页：chcp 失败只影响显示，故静默，不中断执行。
+rem 先记下进入时的代码页，退出前还原——在已有 cmd 窗口里运行本脚本时，别把那个窗口也改掉。
+set "WP_OLDCP="
+for /f "tokens=2 delims=:" %%A in ('chcp 2^>nul') do set "WP_OLDCP=%%A"
+set "WP_OLDCP=%WP_OLDCP: =%"
+chcp 936 >nul 2>&1
+if errorlevel 1 echo   [i] 本机没有 936 代码页，中文可能显示为乱码，不影响执行逻辑。
 title 恢复软件清单
 cd /d "%~dp0"
 
@@ -10,16 +19,26 @@ if errorlevel 1 (
   echo     打开 Microsoft Store 搜索 App Installer 即可安装。
   echo.
   pause
+  if defined WP_OLDCP chcp %WP_OLDCP% >nul 2>&1
   exit /b 1
 )
 
-net session >nul 2>nul
-if errorlevel 1 (
-  echo.
-  echo [!] 当前不是管理员权限。部分机器级安装包会失败，
-  echo     建议右键本文件 - 以管理员身份运行。继续执行请按任意键。
-  pause >nul
-)
+rem 管理员探测取两个信号的并集，避免误判：
+rem net session 依赖 Server 服务，服务被停掉时管理员也会失败；fltmc 走筛选器管理器，不依赖服务。
+rem 任一探测成功即视为管理员，两个都失败才提示——不把管理员误判成普通用户去喊「请以管理员身份运行」。
+set "WP_IS_ADMIN="
+fltmc >nul 2>&1
+if not errorlevel 1 set "WP_IS_ADMIN=1"
+if defined WP_IS_ADMIN goto :admin_ok
+net session >nul 2>&1
+if not errorlevel 1 set "WP_IS_ADMIN=1"
+:admin_ok
+if defined WP_IS_ADMIN goto :admin_done
+echo.
+echo [!] 当前不是管理员权限。部分机器级安装包会失败，
+echo     建议右键本文件 - 以管理员身份运行。继续执行请按任意键。
+pause >nul
+:admin_done
 
 echo.
 echo   Winget 软件管家 · 恢复脚本
@@ -98,13 +117,19 @@ if defined WP_TEMP_PIN (
 :after_upgrade
 echo.
 echo   === 环境准备 [2/3] 安装 Windows App Runtime 1.8 ===
-winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget
+rem 干净机器上源协议还没接受过，缺 --accept-*-agreements 会停在交互提示上（非交互环境直接失败）。
+winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget --accept-package-agreements --accept-source-agreements
+rem 已安装 / 网络受限 / 源协议被拒都返回非 0：只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
+if errorlevel 1 echo   [i] Windows App Runtime 1.8 未安装成功（可能已装好或网络受限），可忽略，不影响后续导入。
 echo.
 echo   === 环境准备 [3/3] 更新 winget 预览版（PowerShell: Add-AppxPackage） ===
 rem Add-AppxPackage 的 -Path 接受 http/https URI（部署栈自行下载并校验签名），
 rem 所以这里不需要先落盘。它失败不算致命：网络被拦、或本机已是同版本/更新版本，
 rem 都会返回非 0——只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-AppxPackage -Path 'https://aka.ms/getwingetpreview' -ForceApplicationShutdown"
+rem -Command 传入的字符串不受执行策略约束（ExecutionPolicy 只管 .ps1 文件），
+rem 所以不需要 -ExecutionPolicy Bypass——那个组合是杀软的高危特征，白加只会抬高误报率。
+rem -NonInteractive：万一哪天真弹出交互提示，立即失败返回，不会把这个窗口挂死。
+powershell -NoProfile -NonInteractive -Command "Add-AppxPackage -Path 'https://aka.ms/getwingetpreview' -ForceApplicationShutdown"
 if errorlevel 1 echo   [i] winget 预览版未更新（网络被拦 / 已是同版本或更新版本），可忽略，不影响后续导入。
 echo.
 echo   环境准备完成，开始导入清单（{{DEFERRED_ID}} 排在最后导入）。
@@ -118,6 +143,7 @@ if errorlevel 1 (
   echo       已装好的软件不受影响；环境修好后可重跑本脚本，已装的会自动跳过。
   echo.
   pause
+  if defined WP_OLDCP chcp %WP_OLDCP% >nul 2>&1
   exit /b 1
 )
 
@@ -125,3 +151,5 @@ echo.
 echo   ----------------------------------------
 echo   执行结束。按任意键关闭。
 pause >nul
+rem 还原进入时的代码页：本窗口的下一条命令回到用户原来的环境
+if defined WP_OLDCP chcp %WP_OLDCP% >nul 2>&1
