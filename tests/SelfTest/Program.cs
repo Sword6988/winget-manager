@@ -854,6 +854,18 @@ namespace WingetManagerWpf.SelfTest
             True(CountOccurrences(text, "WP_TEMP_PIN") >= 4, "标记的置位/判断/清理齐全（≥4 处）");
             True(text.Contains("排在最后导入"), "import 前告知它最后导入");
             True(!HasLoneLf(text), "全篇没有孤立 \\n");
+
+            // Add-AppxPackage 的 -Path **接受** http/https URI（实测：-WhatIf 直接以 URL 为目标，
+            // 事件日志有「检查被阻止的 URI」+「为 https://… 获取暂存会话」）。所以「必须先落盘再装」
+            // 是误解，锁住 URL 直传，避免以后有人按错误认知改成两步下载。
+            int ps = text.IndexOf("Add-AppxPackage -Path 'https://", StringComparison.Ordinal);
+            True(ps > 0, "预览版更新走 Add-AppxPackage -Path <https URI>（该参数接受 URI）");
+            // 它失败不算致命（网络被拦 / 已是同版本），但必须可见：否则下一行「环境准备完成」会撒谎。
+            int check = text.IndexOf("if errorlevel 1 echo", StringComparison.Ordinal);
+            True(check > ps, "Add-AppxPackage 之后有 errorlevel 检查（失败要可见）");
+            // 注意匹配的是命令行 `winget import -i`，不是第 30 行那句面向用户的说明文字
+            True(text.IndexOf("winget import -i", StringComparison.Ordinal) > check,
+                 "errorlevel 检查在 import 之前（提示完继续导入）");
         }
 
         /// <summary>

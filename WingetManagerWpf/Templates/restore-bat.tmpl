@@ -57,7 +57,11 @@ echo   === 环境准备 [2/3] 安装 Windows App Runtime 1.8 ===
 winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget
 echo.
 echo   === 环境准备 [3/3] 更新 winget 预览版（PowerShell: Add-AppxPackage） ===
+rem Add-AppxPackage 的 -Path 接受 http/https URI（部署栈自行下载并校验签名），
+rem 所以这里不需要先落盘。它失败不算致命：网络被拦、或本机已是同版本/更新版本，
+rem 都会返回非 0——只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Add-AppxPackage -Path 'https://aka.ms/getwingetpreview' -ForceApplicationShutdown"
+if errorlevel 1 echo   [i] winget 预览版未更新（网络被拦 / 已是同版本或更新版本），可忽略，不影响后续导入。
 echo.
 echo   环境准备完成，开始导入清单（{{DEFERRED_ID}} 排在最后导入）。
 
