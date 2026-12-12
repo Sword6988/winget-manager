@@ -170,7 +170,7 @@ Python 版的数据仍然互通。
 |---|---|---|
 | `apps.json` | UTF-8 **无 BOM**、2 空格缩进、LF | winget import 标准清单（主产物） |
 | `恢复-apps.bat` | **GBK + CRLF**（cmd 代码页 936） | 双击即恢复：先做环境准备（`winget upgrade --all` → 安装 Windows App Runtime → 更新 winget 预览版），再执行 `winget import -i`。升级阶段**跳过 `ClashVergeRev.ClashVergeRev`**（代理软件，升级会短暂断网、连带后面的安装全失败），导入阶段它也**排在最后一个**。`upgrade --all` 升的是整机所有软件，脚本会先要求输入 `Y` 确认（回车跳过）；winget 低于 1.6（无 `pin` 子命令）或临时包钉失败时，该步**整步跳过**——钉不住就硬升等于把代理升断；`import` 失败会明确提示并以非零码退出，不再打印「执行结束」。脚本自带 `setlocal`、三条出口都还原进入时的代码页；管理员判定用 `fltmc` + `net session` 双信号（Server 服务被停也不会误报）；PowerShell 调用不带 `-ExecutionPolicy Bypass`（`-Command` 本就不受它约束，那个组合只会招杀软告警） |
-| `无法自动重装清单-apps.html` | UTF-8 **无 BOM**、CRLF、单文件 | 可勾选的待办页：按软件/运行库分节，进度自动保存，每项可一键搜官网 |
+| `无法自动重装清单-apps.html` | UTF-8 **无 BOM**、CRLF、单文件 | 可勾选的待办页：只列**真正要手动装**的，进度自动保存，每项可一键搜官网。**运行库、系统自带、驱动、以及清单里已能自动装回来的同一个软件会自动排除**——它们收在页面里的一个折叠块中（带条数与分类计数、逐条标原因），不静默消失 |
 
 `apps.json` 结构（`Sources` 按源名字典序排列，所以 msstore 在 winget 前面）：
 

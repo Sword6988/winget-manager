@@ -1,0 +1,303 @@
+[
+ {
+  "name": "AMD Install Manager",
+  "key": "arp\\machine\\x64\\{d9ce306b-c724-4dbd-8e3a-3d5273056bc6}",
+  "version": "26.20.26316.0352",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "AMD Radeon Software",
+  "key": "msix\\advancedmicrodevicesinc-rsxcm_22.10.0.0_x64__v2es6h43hjn86",
+  "version": "22.10.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "AMD Software",
+  "key": "arp\\machine\\x64\\amd catalyst install manager",
+  "version": "26.11.2",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "Codex Primary Runtime",
+  "key": "msix\\openai.codexprimaryruntime.v26-1207-868-0_26.1207.868.0_x64__3k8sg7r9htsxt",
+  "version": "26.1207.868.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "DeepSeek",
+  "key": "msix\\chat.deepseek.com-a7e55cb8_1.0.0.0_neutral__w2jz3x6ee1x0m",
+  "version": "1.0.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "HRContextMenu",
+  "key": "msix\\hrcontextmenu_1.0.0.0_neutral__m6ed0pe7fcjg8",
+  "version": "1.0.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Ink.Handwriting.zh-Hans.1.0",
+  "key": "msix\\microsoft.ink.handwriting.zh-hans.1.0_0.1377.316.0_x64__8wekyb3d8bbwe",
+  "version": "0.1377.316.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Ink.Handwriting.zh-Hans.1.0",
+  "key": "msix\\microsoft.ink.handwriting.zh-hans.1.0_0.1377.316.0_x86__8wekyb3d8bbwe",
+  "version": "0.1377.316.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Intel(R) Management Engine Components",
+  "key": "arp\\machine\\x64\\{1ceac85d-2590-4760-800f-8de5e91f3700}",
+  "version": "2335.5.26.0",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "Local AI Manager for Microsoft 365",
+  "key": "msix\\aimgr_0.20.63.0_x64__8wekyb3d8bbwe",
+  "version": "0.20.63.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "LocalSend MSIX Helper",
+  "key": "msix\\localsend.app_1.19.0.0_x64__jmy6vbphemg6y",
+  "version": "1.19.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft 365 企业应用版 - zh-cn",
+  "key": "arp\\machine\\x64\\o365proplusretail - zh-cn",
+  "version": "16.0.20527.20192",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft Edge",
+  "key": "msix\\microsoft.microsoftedge.stable_156.0.4314.58_neutral__8wekyb3d8bbwe",
+  "version": "156.0.4314.58",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft Ink Handwriting Recognition (zh-Hans)",
+  "key": "msix\\microsoft.ink.handwriting.main.zh-hans.1.0_0.1377.316.0_x64__8wekyb3d8bbwe",
+  "version": "0.1377.316.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft Visual Studio Installer",
+  "key": "arp\\machine\\x64\\{6f320b93-ee3c-4826-85e0-adf79f8d4c61}",
+  "version": "4.12.34.54489",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft.Office.ActionsServer",
+  "key": "msix\\microsoft.office.actionsserver_16.0.20527.20192_neutral__8wekyb3d8bbwe",
+  "version": "16.0.20527.20192",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Mozilla Maintenance Service",
+  "key": "arp\\machine\\x64\\mozillamaintenanceservice",
+  "version": "162.0",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "OfficePushNotificationsUtility",
+  "key": "msix\\microsoft.officepushnotificationutility_16.0.20527.20192_neutral__8wekyb3d8bbwe",
+  "version": "16.0.20527.20192",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "PixPin",
+  "key": "msix\\pixpincontextmenu_1.0.0.2_x64__9mnqdg1kkwem8",
+  "version": "1.0.0.2",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Realtek Audio Control",
+  "key": "msix\\realteksemiconductorcorp.realtekaudiocontrol_1.54.398.0_x64__dt26b99r8h8gj",
+  "version": "1.54.398.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Realtek Audio Driver",
+  "key": "arp\\machine\\x86\\{f132af7f-7bca-4ede-8a7c-958108fe7dbc}",
+  "version": "6.0.9244.1",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "ThunderExt1",
+  "key": "msix\\thunderext1_1.0.0.12_x64__k7m1ax7k3rjhr",
+  "version": "1.0.0.12",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "ThunderExt2",
+  "key": "msix\\thunderext2_1.0.0.12_x64__k7m1ax7k3rjhr",
+  "version": "1.0.0.12",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Visual Studio 生成工具 2022",
+  "key": "arp\\machine\\x86\\37f690cd",
+  "version": "17.14.45",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "vs_CoreEditorFonts",
+  "key": "arp\\machine\\x86\\{1851460e-0e63-4117-b5ba-25a2f045801b}",
+  "version": "17.7.40001",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "WebP 映像扩展",
+  "key": "msix\\microsoft.webpimageextension_1.2.47.0_x64__8wekyb3d8bbwe",
+  "version": "1.2.47.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Weixin",
+  "key": "msix\\weixinshare_1.0.0.0_neutral__fv0hcek9q9tbw",
+  "version": "1.0.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "WinAppRuntime.Main.1.8",
+  "key": "msix\\microsoftcorporationii.winappruntime.main.1.8_8000.994.2142.0_x64__8wekyb3d8bbwe",
+  "version": "8000.994.2142.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "WinAppRuntime.Singleton",
+  "key": "msix\\microsoftcorporationii.winappruntime.singleton_8002.7.0.0_x64__8wekyb3d8bbwe",
+  "version": "8002.7.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Windows App Runtime DDLM 8000.921.1539.0-x6",
+  "key": "msix\\microsoft.winappruntime.ddlm.8000.921.1539.0-x6_8000.921.1539.0_x64__8wekyb3d8bbwe",
+  "version": "8000.921.1539.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Windows App Runtime DDLM 8000.921.1539.0-x8",
+  "key": "msix\\microsoft.winappruntime.ddlm.8000.921.1539.0-x8_8000.921.1539.0_x86__8wekyb3d8bbwe",
+  "version": "8000.921.1539.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Windows Package Manager Source (winget) V2",
+  "key": "msix\\microsoft.winget.source_2026.1212.312.28_neutral__8wekyb3d8bbwe",
+  "version": "2026.1212.312.28",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Windows Package Manager Source (winget-font) V2",
+  "key": "msix\\microsoft.winget.fonts.source_2025.1016.311.49_neutral__8wekyb3d8bbwe",
+  "version": "2025.1016.311.49",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Windows 计算器",
+  "key": "msix\\microsoft.windowscalculator_11.2607.0.0_x64__8wekyb3d8bbwe",
+  "version": "11.2607.0.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Windows 记事本",
+  "key": "msix\\microsoft.windowsnotepad_11.2609.11.0_x64__8wekyb3d8bbwe",
+  "version": "11.2609.11.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "WorkBuddy",
+  "key": "msix\\workbuddysharetarget_5.12.3.0_neutral__fv0hcek9q9tbw",
+  "version": "5.12.3.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "夸克网盘",
+  "key": "arp\\user\\x64\\{6fcbefa0-dd11-4eb0-a87d-46daf26bf2b7}_is1",
+  "version": "7.6.0.834",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "截图工具",
+  "key": "msix\\microsoft.screensketch_11.2610.23.0_x64__8wekyb3d8bbwe",
+  "version": "11.2610.23.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "适用于 Game Bar 的 Microsoft Edge",
+  "key": "msix\\microsoft.edge.gameassist_1.0.4019.0_x64__8wekyb3d8bbwe",
+  "version": "1.0.4019.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "雷电模拟器14",
+  "key": "arp\\machine\\x86\\leidian14",
+  "version": "14.0.37.0",
+  "tag": "无独立安装包",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft .Net Native Framework Package 2.2",
+  "key": "msix\\microsoft.net.native.framework.2.2_2.2.29512.0_x64__8wekyb3d8bbwe",
+  "version": "2.2.29512.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft .Net Native Framework Package 2.2",
+  "key": "msix\\microsoft.net.native.framework.2.2_2.2.29512.0_x86__8wekyb3d8bbwe",
+  "version": "2.2.29512.0",
+  "tag": "商店应用",
+  "dependency": false
+ },
+ {
+  "name": "Microsoft Visual C++ 2005 Redistributable (x64)",
+  "key": "arp\\machine\\x64\\{ad8a2fa1-06e7-4b0d-927d-6e54b3d31028}",
+  "version": "8.0.61186",
+  "tag": "无独立安装包",
+  "dependency": false
+ }
+]

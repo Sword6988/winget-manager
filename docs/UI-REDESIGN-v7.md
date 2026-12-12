@@ -563,3 +563,73 @@ tools\preview-restore-prompt.bat
 `总计: 695 项断言, 通过 695, 失败 0`，退出码 0，66 个用例无一空跑。
 T18 的 34 条在日志里逐条可见，含上表全部新增项。
 注释已改成「不要用 break-all」，保留可读性的同时不污染断言。
+
+## 19. 导出清单的自动排除（2026-12-12）
+
+`无法自动重装清单` 原来把**全部**非可重装包都列出来（本机 43 项），绝大多数是运行库、
+系统自带应用和驱动 —— 用户要的是「重装系统后需要我自己装的」，不是装机清单全集。
+本轮加入自动排除，页面从 43 项收敛到 13 项。
+
+### 19.1 四类规则
+
+| 类别 | 判定依据 | 本机实例 |
+|---|---|---|
+| 运行库 | `IsDependency` 元数据 + 关键词 `redistributable` / `runtime` / `framework package` / `.net native` / `handwriting` / `directx` / `visual c++` | MSVC++ 2005 Redistributable、.Net Native Framework、WinAppRuntime.Main/Singleton、Windows App Runtime DDLM、Ink.Handwriting |
+| 系统自带 | msix 家族前缀 `msix\microsoft.windows*` / `microsoft.winget.*` / `microsoft.screensketch` + 关键词 `microsoft edge` / `game bar` / `截图工具` / `windows package manager` | Windows 记事本 / 计算器、截图工具、Microsoft Edge、Game Bar 的 Edge、winget 源包 |
+| 驱动 | `driver` / `驱动` / `realtek` / `nvidia` / `radeon` / `amd software` / `management engine` / `chipset` / `audio control` | AMD Software / Radeon / Install Manager、Realtek Audio Driver / Control、Intel Management Engine |
+| 清单已含 | 名字、整个标识符、标识符里**除厂商段以外**的段做包含匹配；厂商段只做「服务类」弱匹配 | Mozilla Maintenance Service（Firefox 在清单里）、LocalSend MSIX Helper、ThunderExt1/2、PixPin、WorkBuddy、Microsoft Edge |
+
+### 19.2 两条必须记住的判定原则
+
+**① 厂商段不能参与强匹配。** 第一版把 `Microsoft.Edge` 的每一段都放进匹配集合，
+`microsoft` 这一段命中了 `Microsoft 365 企业应用版`、`Microsoft Visual Studio Installer`、
+`Microsoft.Office.ActionsServer` —— 真实要手装的软件被整片藏掉。现在的分界是：
+标识符**第一段**只进「厂商段集合」，且只有条目名字里带 `service`/`helper`/`更新`
+这类词时才拿它做弱匹配（正是 Mozilla Maintenance Service 那种「只报厂商名」的服务条目）。
+
+**② 拿不准就不排。** 关键词表刻意写窄：不写裸 `graphics`（会误伤绘图软件）、
+不写 `elan`（会命中 `Melan…`）、不猜「厂商相同就是同一个软件」。
+少排一项的代价是多看一眼，误排一项的代价是重装后漏装 —— 后者不可接受。
+
+### 19.3 不静默丢弃
+
+被排除的 30 项没有消失，页面里是一个折叠块：
+
+```
+已自动隐藏 30 项（运行库 11 · 系统自带 7 · 驱动 6 · 清单已含 6），点击展开
+  Microsoft Visual C++ 2005 Redistributable (x64)   运行库
+  Realtek Audio Driver                              驱动
+  Mozilla Maintenance Service                       清单已含
+  ...
+```
+
+三个理由：① 用户能核对规则有没有误判，误判了能直接反馈；② 「清单为什么这么短」
+有据可查；③ 打印时该块隐藏，纸面上不留无用信息。
+
+配套的一致性：页面条数、`{{TOTAL}}`、统计卡、`ExportResult.UninstallableCount`
+全部取**排除后**的数量。全部被排除时走空清单模板，但会补一句
+「其中 N 项无法自动重装，但都属于运行库，已自动隐藏」—— **「没有」和「全被过滤」
+是两件事**，后者不能说成「全部都能自动重装」。
+
+### 19.4 有意不做的
+
+- **合并同名 x64/x86**：仍是两个独立安装单位，合并会让人漏装 32 位 runtime。架构徽标保留。
+- **按厂商推断重复**：`Weixin`（微信的共享目标 msix）没能匹配上 `Tencent.WeChat.Universal`，
+  因为没有任何共同 token。要么维护一张别名表（会越养越烂），要么接受它多留一行 —— 选后者。
+- **把 Office / VS 的子组件也折叠**：`Microsoft.Office.ActionsServer`、
+  `OfficePushNotificationsUtility`、`vs_CoreEditorFonts`、`Microsoft Visual Studio Installer`
+  确实是噪声，但它们不属于这四类，本轮不动。要收的话应该单独做「主产品的子组件」一类。
+
+### 19.5 验证
+
+| 项 | 结果 |
+|---|---|
+| 规则离线复算（`tools/rebuild_uninstallable_html.py`） | 43 → **保留 13 / 排除 30**（运行库 11 · 系统自带 7 · 驱动 6 · 清单已含 6） |
+| 产物结构校验（`tools/_tmp_verify_new_html.py`，56 项） | 全 PASS：13 条正文、30 条折叠、四类各抽一条命中、保留项一个不少、审计 #1–#8 的锁全部仍在、标签配对 0 错 |
+| 产物 | 22225 B / 308 行 / UTF-8 无 BOM / CRLF / 裸 LF 0 |
+| SelfTest | T18 改分节标题、T18b 改成「运行库被排除」语义、新增 **T65**（四类各命中 + 厂商段不误判 + 无清单时不猜重复）；**待复跑** |
+
+`tools/rebuild_uninstallable_html.py` 是为「不动系统就能看效果」准备的离线重建工具：
+数据来自 `tools/uninstallable-source.json`（上次导出的一次快照）+ `apps.json` 的包 ID，
+判定规则与 `SplitUninstallable` 一一对应。它只做看得见的验证，**不替代 SelfTest**；
+两边规则任何一处改了都要同步。

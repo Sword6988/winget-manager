@@ -280,51 +280,55 @@ namespace WingetManagerWpf.Services
         /// </summary>
         public static string BuildUninstallableHtml(IEnumerable<Package> packages)
         {
-            var apps = new List<Package>();
-            var deps = new List<Package>();
-            if (packages != null)
-            {
-                foreach (Package package in packages)
-                {
-                    if (package == null || package.Reinstallable)
-                    {
-                        continue;
-                    }
+            return BuildUninstallableHtml(packages, null);
+        }
 
-                    // 运行库单独一节：重装时最该跳过的就是这些（别的软件会自动带上）
-                    if (package.IsDependency)
-                    {
-                        deps.Add(package);
-                    }
-                    else
-                    {
-                        apps.Add(package);
-                    }
-                }
-            }
+        /// <summary>
+        /// 带「winget 清单」的版本：<paramref name="allPackages"/> 里可重装的那些用于判定重复识别
+        /// —— 同一个软件在清单里已经能自动装回来，就不必再让用户手动装一次。
+        /// </summary>
+        public static string BuildUninstallableHtml(IEnumerable<Package> packages, IEnumerable<Package> allPackages)
+        {
+            return RenderUninstallableHtml(SplitUninstallable(packages, allPackages));
+        }
 
+        /// <summary>
+        /// 页面渲染本体。与 <see cref="SplitUninstallable"/> 分开，是为了让 <see cref="WriteAll"/>
+        /// 一次拆分就同时拿到「页面」和「正文条数」，不必为了报数把排除规则再跑一遍。
+        /// </summary>
+        private static string RenderUninstallableHtml(UninstallableSelection selection)
+        {
+            List<Package> apps = selection.Keep;
             apps.Sort(CompareUninstallable);
-            deps.Sort(CompareUninstallable);
 
-            int total = apps.Count + deps.Count;
+            int total = apps.Count;
             string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm", Inv);
 
             if (total == 0)
             {
-                // 空清单走独立模板：没有统计卡/导航/脚本，页面本来就没什么可交互的
+                // 空清单走独立模板：空页没有统计卡/导航/脚本，页面本来就没什么可交互的。
+                // 但「全被过滤掉」和「本来就没有」是两件事，页面上要说清是哪一种 ——
+                // 否则一台只有运行库的机器会看到「全部都能自动重装」，那是假话。
+                string note = selection.Hidden.Count == 0
+                    ? string.Empty
+                    : "其中 " + selection.Hidden.Count.ToString(Inv) + " 项无法自动重装，但都属于"
+                      + DescribeReasons(selection, false) + "，已自动隐藏。";
                 return Templates.Fill(
                     Templates.Get(TemplateUninstallableEmpty),
                     TemplateUninstallableEmpty,
-                    new Dictionary<string, string> { { "STAMP", HtmlText(stamp) } });
+                    new Dictionary<string, string>
+                    {
+                        { "STAMP", HtmlText(stamp) },
+                        { "HIDDEN_NOTE", HtmlText(note) }
+                    });
             }
 
             // 同名多条 = 同一软件的不同架构包（x64 / x86 是两个独立安装单位，
             // 32 位程序要 x86 runtime，两个都装才算装好）。但它们在页面上名字与版本
             // 一字不差，用户只会觉得「怎么重复了两遍」，不知道该勾一个还是两个。
-            // 只给重名项标架构：全标会让另外 40 项多出一层没有信息量的后缀。
+            // 只给重名项标架构：全标会让其余项多出一层没有信息量的后缀。
             var nameHits = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             CountNames(apps, nameHits);
-            CountNames(deps, nameHits);
             var duplicated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, int> pair in nameHits)
             {
@@ -335,8 +339,9 @@ namespace WingetManagerWpf.Services
             }
 
             var sections = new StringBuilder(8 * 1024);
-            AppendHtmlSection(sections, "普通软件", apps, "标「无独立安装包」的，装的时候直接写进了系统，没有安装包可留 —— 到对应软件官网下最新版重装即可。", duplicated);
-            AppendHtmlSection(sections, "系统组件 / 运行库", deps, "一般由别的软件自动装进来，多数不用单独装；缺了对应软件会提示找不到 DLL。", duplicated);
+            AppendHtmlSection(sections, "需要手动重装", apps,
+                "标「无独立安装包」的，装的时候直接写进了系统，没有安装包可留 —— 到对应软件官网下最新版重装即可。",
+                duplicated);
 
             return Templates.Fill(
                 Templates.Get(TemplateUninstallable),
@@ -345,7 +350,8 @@ namespace WingetManagerWpf.Services
                 {
                     { "TOTAL", total.ToString(Inv) },
                     { "STAMP", HtmlText(stamp) },
-                    { "SECTIONS", sections.ToString() }
+                    { "SECTIONS", sections.ToString() },
+                    { "EXCLUDED", BuildExcludedBlock(selection) }
                 });
         }
 
@@ -618,25 +624,19 @@ namespace WingetManagerWpf.Services
                 result.Warnings.Add(Strings.ExportRestoreScriptMissing + "：" + FailureReason(ex));
             }
 
-            // 3) 无法自动重装清单（单文件 HTML，UTF-8 无 BOM；集合为空时跳过）
-            var others = new List<Package>();
-            for (int i = 0; i < all.Count; i++)
-            {
-                if (all[i] != null && !all[i].Reinstallable)
-                {
-                    others.Add(all[i]);
-                }
-            }
-
-            if (others.Count > 0)
+            // 3) 无法自动重装清单（单文件 HTML，UTF-8 无 BOM；一项都没有时跳过）
+            // 拆分时把 all 同时当「待筛列表」和「已知清单」传：可重装的那些用于判定重复识别，
+            // 页面上的条数因此是「真正需要手动装的」，而不是全部不可重装包的个数。
+            UninstallableSelection uninstallable = SplitUninstallable(all, all);
+            if (uninstallable.Keep.Count + uninstallable.Hidden.Count > 0)
             {
                 try
                 {
-                    string html = BuildUninstallableHtml(others);
+                    string html = RenderUninstallableHtml(uninstallable);
                     string htmlPath = Path.Combine(directory, "无法自动重装清单-" + stem + ".html");
                     AtomicFile.WriteTextAtomic(htmlPath, html, AtomicFile.Utf8NoBom);
                     result.Files.Add(htmlPath);
-                    result.UninstallableCount = others.Count;
+                    result.UninstallableCount = uninstallable.Keep.Count;
                 }
                 catch (Exception ex)
                 {
@@ -763,6 +763,362 @@ namespace WingetManagerWpf.Services
                 });
         }
 
+        // ── 自动排除：运行库 / 系统自带 / 驱动 / 清单已含 ─────────────────────
+        //
+        // 这份页面的用途是「重装系统后照着把软件装回来」，不是装机清单的全集。四类内容不该占位置：
+        //   运行库   装软件时自己就带回来（缺了对应软件会提示找不到 DLL）；
+        //   系统自带 随 Windows 回来，或从商店「库」里重新获取；
+        //   驱动     由厂商工具 / Windows Update 补，照清单手装反而容易装错版本；
+        //   清单已含 恢复脚本本来就会装，这里再列一遍等于让人装两遍。
+        //
+        // 判定原则：只排除「明显成立」的。少排一项的代价是多看一眼，误排一项的代价是重装后漏装，
+        // 后者不可接受。所以关键词表刻意写窄（不写 "graphics" 这种会误伤绘图软件的词），
+        // 重复识别也不做「厂商名相同就是同一个软件」的推断（否则任何含 Microsoft 的名字
+        // 都会命中 Microsoft.Edge）。被排除的项并没有丢：页面里有个可展开的列表逐条标着原因。
+        private static readonly string[] RuntimeHints =
+        {
+            "redistributable", "vcredist", "runtime", "framework package", ".net native",
+            "handwriting", "directx", "运行库", "visual c++"
+        };
+
+        private static readonly string[] BuiltinHints =
+        {
+            "microsoft edge", "game bar", "windows package manager", "winget source",
+            "windows 计算器", "windows 记事本", "windows 照片", "windows 画图",
+            "截图工具", "snipping tool", "screensketch"
+        };
+
+        private static readonly string[] DriverHints =
+        {
+            "driver", "驱动", "realtek", "nvidia", "radeon", "amd software", "amd install manager",
+            "amd chipset", "management engine", "chipset", "audio control",
+            "graphics command center", "graphics driver"
+        };
+
+        /// <summary>
+        /// 服务/助手类条目（Mozilla Maintenance Service、某软件的 Helper）自身没有独立产品名，
+        /// 只有配上「厂商段」才有意义 —— 见 <see cref="KnownNames.Matches"/> 的弱匹配分支。
+        /// </summary>
+        private static readonly string[] SatelliteHints =
+        {
+            "service", "服务", "helper", "辅助", "update", "更新", "maintenance"
+        };
+
+        /// <summary>标识符里这些段没有识别价值（.EXE 是渠道后缀、Universal 是发行形态），不进匹配集合。</summary>
+        private static readonly string[] GenericIdSegments =
+        {
+            "universal", "stable", "exe", "cli", "app", "beta", "community", "desktop",
+            "client", "plus", "preview", "nightly"
+        };
+
+        /// <summary>
+        /// 把非可重装包拆成「该列在页面上的」与「自动排除的（带原因）」。
+        /// <paramref name="allPackages"/> 传本次扫描的全部包：其中可重装的那些用来判定重复识别。
+        /// </summary>
+        public static UninstallableSelection SplitUninstallable(IEnumerable<Package> packages, IEnumerable<Package> allPackages)
+        {
+            var selection = new UninstallableSelection();
+            var known = new KnownNames();
+            if (allPackages != null)
+            {
+                foreach (Package package in allPackages)
+                {
+                    known.Add(package);
+                }
+            }
+
+            if (packages == null)
+            {
+                return selection;
+            }
+
+            foreach (Package package in packages)
+            {
+                if (package == null || package.Reinstallable)
+                {
+                    continue;
+                }
+
+                ExcludeReason reason = Classify(package, known);
+                if (reason == ExcludeReason.None)
+                {
+                    selection.Keep.Add(package);
+                }
+                else
+                {
+                    selection.Hidden.Add(new ExcludedPackage(package, reason));
+                }
+            }
+
+            selection.Hidden.Sort(CompareExcluded);
+            return selection;
+        }
+
+        private static ExcludeReason Classify(Package package, KnownNames known)
+        {
+            string name = DisplayName(package);
+
+            // 顺序即优先级：一个包同时像运行库又像系统组件时，报「运行库」更贴近用户的理解
+            if (package.IsDependency || HitKeyword(name, RuntimeHints) != null)
+            {
+                return ExcludeReason.Dependency;
+            }
+
+            if (IsBuiltinFamily(package) || HitKeyword(name, BuiltinHints) != null)
+            {
+                return ExcludeReason.Builtin;
+            }
+
+            if (HitKeyword(name, DriverHints) != null)
+            {
+                return ExcludeReason.Driver;
+            }
+
+            if (known.Matches(name))
+            {
+                return ExcludeReason.Duplicate;
+            }
+
+            return ExcludeReason.None;
+        }
+
+        /// <summary>
+        /// msix 家族名就是「发布者 + 产品」：<c>microsoft.windowsnotepad</c>、
+        /// <c>microsoft.windowscalculator</c>、<c>microsoft.screensketch</c> 都是随系统走的；
+        /// <c>microsoft.winget.*</c> 是 App Installer 的源包。按前缀判，避免把本地化的
+        /// 显示名（「计算器」「记事本」）写成关键词 —— 那些名字随系统语言变。
+        /// </summary>
+        private static bool IsBuiltinFamily(Package package)
+        {
+            string key = package.Key ?? string.Empty;
+            return key.StartsWith(@"msix\microsoft.windows", StringComparison.Ordinal)
+                || key.StartsWith(@"msix\microsoft.winget.", StringComparison.Ordinal)
+                || key.StartsWith(@"msix\microsoft.screensketch", StringComparison.Ordinal);
+        }
+
+        private static string HitKeyword(string name, string[] hints)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return null;
+            }
+
+            string low = name.ToLowerInvariant();
+            for (int i = 0; i < hints.Length; i++)
+            {
+                if (low.IndexOf(hints[i], StringComparison.Ordinal) >= 0)
+                {
+                    return hints[i];
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>只保留字母与数字并转小写：全角/半角、空格、点号、括号的差异不该影响「是不是同一个软件」。</summary>
+        private static string NormalizeName(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (char.IsLetterOrDigit(c))
+                {
+                    sb.Append(char.ToLowerInvariant(c));
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        private static int CompareExcluded(ExcludedPackage left, ExcludedPackage right)
+        {
+            int byReason = ((int)left.Reason).CompareTo((int)right.Reason);
+            if (byReason != 0)
+            {
+                return byReason;
+            }
+
+            return CompareUninstallable(left.Package, right.Package);
+        }
+
+        /// <summary>「运行库 9 · 系统自带 7」这种带计数的原因串（只列非零项）。</summary>
+        public static string DescribeReasons(UninstallableSelection selection, bool withCounts)
+        {
+            var parts = new List<string>(4);
+            ExcludeReason[] order =
+            {
+                ExcludeReason.Dependency, ExcludeReason.Builtin, ExcludeReason.Driver, ExcludeReason.Duplicate
+            };
+            for (int i = 0; i < order.Length; i++)
+            {
+                int count = selection.CountOf(order[i]);
+                if (count == 0)
+                {
+                    continue;
+                }
+
+                parts.Add(withCounts
+                    ? ReasonText(order[i]) + " " + count.ToString(Inv)
+                    : ReasonText(order[i]));
+            }
+
+            return string.Join(withCounts ? " · " : "、", parts.ToArray());
+        }
+
+        /// <summary>被排除项的展示文本（页面上的分类标签、空清单提示都取自这里，保证只有一处口径）。</summary>
+        public static string ReasonText(ExcludeReason reason)
+        {
+            switch (reason)
+            {
+                case ExcludeReason.Dependency:
+                    return "运行库";
+                case ExcludeReason.Builtin:
+                    return "系统自带";
+                case ExcludeReason.Driver:
+                    return "驱动";
+                case ExcludeReason.Duplicate:
+                    return "清单已含";
+                default:
+                    return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 被排除项的折叠块。**不静默丢弃**：条数、分类计数、每条的名字与原因都还在页面上，
+        /// 用户觉得「这项不该被藏」时能一眼找到，也能据此反馈规则误判。
+        /// </summary>
+        private static string BuildExcludedBlock(UninstallableSelection selection)
+        {
+            if (selection.Hidden.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var sb = new StringBuilder(2 * 1024);
+            sb.Append("<details class=\"excluded\">\r\n<summary>已自动隐藏 ")
+              .Append(selection.Hidden.Count.ToString(Inv)).Append(" 项（")
+              .Append(DescribeReasons(selection, true)).Append("），点击展开</summary>\r\n<ul>\r\n");
+
+            for (int i = 0; i < selection.Hidden.Count; i++)
+            {
+                ExcludedPackage item = selection.Hidden[i];
+                sb.Append("<li><span class=\"ex-nm\">").Append(HtmlText(DisplayName(item.Package)))
+                  .Append("</span><span class=\"tag\">").Append(ReasonText(item.Reason))
+                  .Append("</span></li>\r\n");
+            }
+
+            sb.Append("</ul>\r\n</details>");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// 已知软件名索引（来自本次扫描里**可重装**的那些包）。
+        /// <para>
+        /// 强集合放「名字、整个标识符、标识符里除厂商段以外的各段」；
+        /// 厂商段（第一段：Microsoft / Google / Thunder）只进弱集合，且必须配上服务类词才生效 ——
+        /// 否则任何含 "Microsoft" 的名字都会被判成「清单已含」，把 Office、Visual Studio
+        /// 这类真正要手装的软件全藏掉（这条在真实数据上验证过，是必须的分界）。
+        /// </para>
+        /// </summary>
+        private sealed class KnownNames
+        {
+            private readonly HashSet<string> _strong = new HashSet<string>(StringComparer.Ordinal);
+            private readonly HashSet<string> _vendors = new HashSet<string>(StringComparer.Ordinal);
+
+            public void Add(Package package)
+            {
+                if (package == null || !package.Reinstallable)
+                {
+                    return;
+                }
+
+                string name = NormalizeName(package.Name);
+                if (name.Length >= 4)
+                {
+                    _strong.Add(name);
+                }
+
+                string id = package.PackageIdentifier ?? string.Empty;
+                string whole = NormalizeName(id);
+                if (whole.Length >= 6)
+                {
+                    _strong.Add(whole);
+                }
+
+                string[] segments = id.Split(new[] { '.', '-', '_', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < segments.Length; i++)
+                {
+                    string segment = NormalizeName(segments[i]);
+                    if (segment.Length < 4 || Array.IndexOf(GenericIdSegments, segment) >= 0)
+                    {
+                        continue;
+                    }
+
+                    if (i == 0)
+                    {
+                        _vendors.Add(segment);
+                    }
+                    else
+                    {
+                        _strong.Add(segment);
+                    }
+                }
+            }
+
+            public bool Matches(string name)
+            {
+                string probe = NormalizeName(name);
+                if (probe.Length < 4)
+                {
+                    return false;
+                }
+
+                foreach (string known in _strong)
+                {
+                    if (known.Length < 4)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(probe, known, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+
+                    // 互相包含：LocalSend MSIX Helper ⊃ LocalSend、ThunderExt1 ⊃ Thunder
+                    if (probe.Length >= 5 && probe.IndexOf(known, StringComparison.Ordinal) >= 0)
+                    {
+                        return true;
+                    }
+
+                    if (known.Length >= 5 && known.IndexOf(probe, StringComparison.Ordinal) >= 0)
+                    {
+                        return true;
+                    }
+                }
+
+                // 弱匹配：只带厂商名的服务/助手（Mozilla Maintenance Service ← Mozilla.Firefox）
+                if (HitKeyword(name, SatelliteHints) != null)
+                {
+                    foreach (string vendor in _vendors)
+                    {
+                        if (vendor.Length >= 5 && probe.IndexOf(vendor, StringComparison.Ordinal) >= 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+        }
+
         private static int CompareUninstallable(Package left, Package right)
         {
             int byName = string.CompareOrdinal((left.Name ?? string.Empty).ToLowerInvariant(),
@@ -776,4 +1132,68 @@ namespace WingetManagerWpf.Services
                                          (right.PackageIdentifier ?? string.Empty).ToLowerInvariant());
         }
     }
+    /// <summary>「无法自动重装清单」里被自动排除的原因（页面按这几类分别计数）。</summary>
+    public enum ExcludeReason
+    {
+        /// <summary>不该被排除。</summary>
+        None = 0,
+
+        /// <summary>运行库 / 运行组件：装软件时自己会带回来。</summary>
+        Dependency = 1,
+
+        /// <summary>系统自带：随 Windows 回来，或从商店「库」重新获取。</summary>
+        Builtin = 2,
+
+        /// <summary>驱动：由厂商工具或 Windows Update 补。</summary>
+        Driver = 3,
+
+        /// <summary>winget 清单里已经有同一个软件，恢复脚本会装。</summary>
+        Duplicate = 4
+    }
+
+    /// <summary>一条被排除的包 + 排除原因。</summary>
+    public sealed class ExcludedPackage
+    {
+        public ExcludedPackage(Package package, ExcludeReason reason)
+        {
+            Package = package;
+            Reason = reason;
+        }
+
+        public Package Package { get; private set; }
+
+        public ExcludeReason Reason { get; private set; }
+    }
+
+    /// <summary>
+    /// 「无法自动重装清单」的拆分结果：<see cref="Keep"/> 是页面正文，
+    /// <see cref="Hidden"/> 是自动排除的（带原因，页面里折叠展示，不静默丢弃）。
+    /// </summary>
+    public sealed class UninstallableSelection
+    {
+        public UninstallableSelection()
+        {
+            Keep = new List<Package>();
+            Hidden = new List<ExcludedPackage>();
+        }
+
+        public List<Package> Keep { get; private set; }
+
+        public List<ExcludedPackage> Hidden { get; private set; }
+
+        public int CountOf(ExcludeReason reason)
+        {
+            int count = 0;
+            for (int i = 0; i < Hidden.Count; i++)
+            {
+                if (Hidden[i].Reason == reason)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
 }
+

@@ -133,6 +133,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T62 BusyGate 幂等置位与 Changed 只在意值时触发", CaseBusyGate);
             RunCase("T63 BuildRowModels 可绑定投影与 Rebuild 同构（勾选/折叠/搜索）", CaseBuildRowModels);
             RunCase("T64 恢复脚本的环境探测与调用卫生（bat 审计 #6–#10）", CaseRestoreBatEnvHygiene);
+            RunCase("T65 无法自动重装清单的自动排除（运行库/系统自带/驱动/清单已含）", CaseUninstallableExclusion);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -1051,8 +1052,9 @@ namespace WingetManagerWpf.SelfTest
             True(html.Contains("data-filter=\"all\"") && html.Contains("data-filter=\"todo\"")
                  && html.Contains("data-filter=\"done\""), "全部/未装/已装筛选");
             True(html.Contains("id=\"q\"") && html.Contains("搜软件名"), "带搜索框");
-            True(html.Contains("普通软件 <em>2</em>"), "普通软件分节带计数");
-            True(!html.Contains("<section>\r\n<h2>系统组件"), "没有运行库时不输出空节");
+            True(html.Contains("需要手动重装 <em>2</em>"), "正文只有一节「需要手动重装」，带计数");
+            True(!html.Contains("<section>\r\n<h2>系统组件"), "运行库不再单独成节（全部走自动排除）");
+            True(!html.Contains("class=\"excluded\""), "没有可排除的项时不输出折叠块");
             True(html.Contains("data-key=\"alpha.id\""), "复选框带稳定 key（localStorage 用）");
             True(html.Contains(">alpha</span>") && html.Contains(">v1.0</span>"), "名称与版本分开渲染");
             True(html.Contains(">搜官网</a>"), "每项有搜官网入口");
@@ -1136,20 +1138,30 @@ namespace WingetManagerWpf.SelfTest
                 Name = "某商店应用", PackageIdentifier = "msix\\SomeStore_1.0_x64", Version = "1.0", Source = "msix",
                 IdKind = WingetManagerWpf.Models.IdKind.Msix, Reinstallable = false, IsDependency = false
             };
+            var desktop = new Package
+            {
+                Name = "某桌面软件", PackageIdentifier = "ARP\\Machine\\X64\\{GUID}", Version = "3.1", Source = "",
+                IdKind = WingetManagerWpf.Models.IdKind.Registry, Reinstallable = false, IsDependency = false
+            };
             var vc = new Package
             {
                 Name = "Microsoft Visual C++ 2015-2022 Redistributable (x64)",
-                PackageIdentifier = "ARP\\Machine\\X64\\{GUID}", Version = "14.38.33130", Source = "",
+                PackageIdentifier = "ARP\\Machine\\X64\\{GUID-VC}", Version = "14.38.33130", Source = "",
                 IdKind = WingetManagerWpf.Models.IdKind.Registry, Reinstallable = false, IsDependency = true
             };
 
-            string html = ExportProfiles.BuildUninstallableHtml(new List<Package> { vc, store, app });
+            string html = ExportProfiles.BuildUninstallableHtml(new List<Package> { vc, store, app, desktop });
 
-            True(html.Contains("普通软件 <em>2</em>"), "普通软件 2 项（app + store）");
-            True(html.Contains("系统组件 / 运行库 <em>1</em>"), "运行库单独成节 1 项");
-            True(html.IndexOf("普通软件", StringComparison.Ordinal) < html.IndexOf("系统组件", StringComparison.Ordinal),
-                 "软件节在运行库节之前");
-            True(html.Contains("多数不用单独装"), "运行库节带「不用单独装」提示");
+            // 运行库被排除后正文只剩 2 条；它没有消失，而是进了折叠块（带原因）
+            True(html.Contains("需要手动重装 <em>3</em>"), "正文 3 项（winget / msix / 注册表各一）");
+            True(!html.Contains("<section>\r\n<h2>系统组件"), "运行库不再单独成节");
+            True(html.Contains("已自动隐藏 1 项（运行库 1）"), "折叠块标题带条数与分类计数");
+            True(html.Contains("class=\"excluded\""), "有被排除项时输出折叠块");
+            int hiddenPos = html.IndexOf("Microsoft Visual C++ 2015-2022 Redistributable", StringComparison.Ordinal);
+            True(hiddenPos > html.IndexOf("class=\"excluded\"", StringComparison.Ordinal),
+                 "被排除项的名字出现在折叠块里，不是凭空消失");
+            True(html.IndexOf("需要手动重装", StringComparison.Ordinal) < html.IndexOf("class=\"excluded\"", StringComparison.Ordinal),
+                 "正文在折叠块之前（先看要装的，再看被藏起来的）");
 
             True(html.Contains(">商店应用</span>"), "MSIX 标签：商店应用");
             True(html.Contains("Microsoft Store → 库"), "MSIX 说明指到商店「库」");
@@ -1161,6 +1173,82 @@ namespace WingetManagerWpf.SelfTest
             True(!html.Contains("A & B <工具>"), "不出现未转义的原始名");
             True(!html.Contains(">ARP\\Machine"), "注册表内部路径不作为可见文本");
             True(!html.Contains(">msix\\SomeStore"), "MSIX 内部 ID 不作为可见文本");
+
+            // 全被排除时不能说「全部都能自动重装」—— 那是另一回事，页面上必须区分
+            string allHidden = ExportProfiles.BuildUninstallableHtml(new List<Package> { vc });
+            True(allHidden.Contains("其中 1 项无法自动重装，但都属于运行库，已自动隐藏。"),
+                 "全被排除时，空页仍说明「这 1 项去哪了」");
+        }
+
+        /// <summary>
+        /// T65 导出清单的自动排除（运行库 / 系统自带 / 驱动 / 清单已含）。
+        /// <para>
+        /// 关键回归锁是最后两条：**厂商段不能参与强匹配**。第一版没区分「Microsoft.Edge 的
+        /// 第一段是厂商名」和「Edge 是产品名」，结果任何含 Microsoft 的名字都被判成
+        /// 「清单里已有」，把 Microsoft 365、Visual Studio 这类真正要手装的软件全藏了 ——
+        /// 这是真实数据上跑出来的，不是假想的边界。
+        /// </para>
+        /// </summary>
+        private static void CaseUninstallableExclusion()
+        {
+            var wingetList = new List<Package>
+            {
+                new Package
+                {
+                    Name = "Mozilla Firefox", PackageIdentifier = "Mozilla.Firefox", Source = "winget",
+                    Reinstallable = true
+                },
+                new Package
+                {
+                    Name = "LocalSend", PackageIdentifier = "LocalSend.LocalSend", Source = "winget",
+                    Reinstallable = true
+                },
+                new Package
+                {
+                    Name = "Edge 相关工具", PackageIdentifier = "Microsoft.Edge", Source = "winget",
+                    Reinstallable = true
+                }
+            };
+
+            var candidates = new List<Package>
+            {
+                // 保留：真正需要手动装的（第二条是「厂商名不得误判」的靶子）
+                new Package { Name = "夸克网盘", PackageIdentifier = "arp\\user\\x64\\{Q}", IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                new Package { Name = "Microsoft 365 企业应用版", PackageIdentifier = "arp\\machine\\x64\\o365", IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                // 运行库
+                new Package { Name = "Microsoft Visual C++ 2015 Redistributable", PackageIdentifier = "arp\\machine\\x64\\{VC}", IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                // 系统自带：靠本地化名字
+                new Package { Name = "截图工具", PackageIdentifier = "msix\\microsoft.screensketch_11.0_x64__8wekyb3d8bbwe", IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                // 系统自带：靠 msix 家族前缀（名字是本地化的，只有家族名稳定）
+                new Package { Name = "记事本", PackageIdentifier = "msix\\microsoft.windowsnotepad_11.0_x64__8wekyb3d8bbwe", IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                // 驱动
+                new Package { Name = "Realtek Audio Driver", PackageIdentifier = "arp\\machine\\x86\\{RT}", IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                // 清单已含：服务类条目，只有厂商段能对上
+                new Package { Name = "Mozilla Maintenance Service", PackageIdentifier = "arp\\machine\\x64\\mozillamaintenance", IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                // 清单已含：包含关系
+                new Package { Name = "LocalSend MSIX Helper", PackageIdentifier = "msix\\localsend.app_1.0.0.0_x64__jmy6vb", IdKind = WingetManagerWpf.Models.IdKind.Msix }
+            };
+
+            string html = ExportProfiles.BuildUninstallableHtml(candidates, wingetList);
+
+            Equal(2, CountOccurrences(html, "class=\"item\""), "8 条里只有 2 条进正文");
+            True(html.Contains("无法自动重装清单 · 2 项"), "标题与统计卡用的是排除后的条数");
+            True(html.Contains("已自动隐藏 6 项（运行库 1 · 系统自带 2 · 驱动 1 · 清单已含 2）"),
+                 "四类计数逐项正确（且只列非零项、按固定顺序）");
+
+            Equal(1, CountOccurrences(html, ">夸克网盘</span>"), "保留项在正文里只出现一次（没被同时写进折叠块）");
+            Equal(1, CountOccurrences(html, ">Microsoft 365 企业应用版</span>"),
+                  "含 Microsoft 的真实软件没被误判成「清单已含」");
+
+            True(html.Contains(">运行库</span>") && html.Contains(">系统自带</span>")
+                 && html.Contains(">驱动</span>") && html.Contains(">清单已含</span>"), "折叠块逐条标了原因");
+            True(html.Contains("Mozilla Maintenance Service"), "服务类条目靠厂商段弱匹配命中");
+            True(html.Contains("LocalSend MSIX Helper"), "包含关系命中（LocalSend 是清单里的包）");
+            Equal(1, CountOccurrences(html, ">Realtek Audio Driver</span>"), "驱动项只在折叠块里出现一次");
+
+            // 不传 all 时退回旧行为：没有清单可比，只能按前三类过滤
+            string standalone = ExportProfiles.BuildUninstallableHtml(candidates);
+            True(standalone.Contains("已自动隐藏 4 项"), "没有 winget 清单时不猜重复（只排运行库/系统自带/驱动）");
         }
 
         /// <summary>原版 fsio.py:17 atomic_write_text：覆盖写、失败清理、无临时文件残留。</summary>
