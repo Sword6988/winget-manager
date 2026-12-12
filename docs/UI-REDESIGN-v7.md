@@ -387,3 +387,41 @@ S5 曾实现「启动期选浅/深字典 + 设置页重启生效」。产品侧�
 | qa_verify | BLOCKER=0 / MAJOR=0 / MINOR=2（与基线一致；`FILE` 数 19→18 xaml、79→77 cs） |
 | 残留引用扫描 | `AppTheme` / `IThemeService` / `ThemeService` / `Tokens.Dark` / `appearance` 全仓 0 命中 |
 | 单文件产物 | `dist\WingetManager.exe`，零依赖，浅色渲染 |
+
+## 17. 恢复脚本审计闭环（#1–#10，2026-12-12）
+
+导出产物 `恢复-<stem>.bat` 经逐项审计，10 条问题全部落到模板
+`WingetManagerWpf/Templates/restore-bat.tmpl`（GBK 导出、UTF-8 存源）。
+
+| # | 问题 | 落地方式 |
+|---|---|---|
+| 1 | 预览版更新 `Add-AppxPackage -Path <https URI>` 缺 `errorlevel` 检查，失败时下一行仍打印「环境准备完成」 | 3 行 `rem` 锁住「`-Path` 接受 http/https URI」的事实 + `if errorlevel 1 echo` 提示；**不** `exit /b`——「已是同版本」是良性失败，中断会掐掉后面本该成功的导入 |
+| 2 | `winget upgrade --all` 的破坏面未提示 | 开场明说「升的是整机所有软件」；执行前 `set /p` 确认，Y 才升、回车即跳过；输入先剥引号，防 `if` 引号配对被打乱 |
+| 3 | 旧版 winget（`pin` 需 1.6+）下排除失效 → 代理被升断 | `winget pin list` 能力探测，不支持则整步跳过升级；`pin add` 自身失败也跳过——钉不住就别硬升 |
+| 4 | 中断残留 blocking pin | 清理汇聚到 `:skip_upgrade` 单点（升级完 / 用户跳过 / 钉不住三条路径都过），并用 `WP_HAS_PIN` 区分用户自有包钉，不擅自撤销 |
+| 5 | `import` 失败无感知 | `if errorlevel 1` → 提示「导入未全部成功」+ `exit /b 1`（措辞避开「失败」：部分成功 winget 也返回非零） |
+| 6 | `net session` 判管理员会误判（依赖 Server 服务，服务被停时管理员也返回非 0） | `fltmc` 先探、`net session` 后备，`WP_IS_ADMIN` 任一成功即置位，汇合到 `:admin_ok` |
+| 7 | 全文缺 `setlocal` | `setlocal EnableExtensions DisableDelayedExpansion`：不继承父 cmd 状态，路径/文件名里的 `!` 不会被当变量吞掉 |
+| 8 | `winget install Microsoft.WindowsAppRuntime.1.8` 缺 agreements | 补 `--accept-package-agreements --accept-source-agreements`（干净机器源协议未接受会停在交互提示），并按同一口径补 `errorlevel` 检查 |
+| 9 | `chcp 936` 代码页依赖 | stderr 一起吞（精简系统不再喷 `Invalid code page`）；无 936 时明确提示「乱码但不中断」；`for /f` 先抓旧值，三条出口都 `if defined WP_OLDCP chcp %WP_OLDCP%` 还原 |
+| 10 | `-ExecutionPolicy Bypass` | 去掉：`-Command` 传入的字符串本就不受执行策略约束（只约束 `.ps1` 文件），该参数无效且是杀软高危特征；改带 `-NonInteractive`，防将来弹提示把窗口挂死 |
+
+### 17.1 验证（真编译 + 真运行）
+
+| 项 | 结果 |
+|---|---|
+| 编译 | VS2022 BuildTools，**0 error / 0 warning** |
+| SelfTest | **673 / 673 通过、0 失败**（66 个用例；T64 新增 25 条：23 `True` + 2 `Equal`） |
+| qa_verify | BLOCKER=0 / MAJOR=0 / MINOR=2（与基线一致） |
+| 模板静态校验 | 标签 7 个无重复、7 个 `goto` 目标齐全、括号净差 0、GBK 危险尾字节 0、占位符只余 4 个标准键 |
+| 产物 | `dist\Export\恢复-apps.bat`：7267 B / 155 行 / GBK + CRLF，无裸 LF、无 BOM、无占位符残留 |
+
+### 17.2 三个过程中的更正（避免以后按错的口径改）
+
+- **`Add-AppxPackage -Path <URL>` 是合法的**。曾误判为「命令非法」，实测推翻：`-WhatIf` 以 URL
+  为目标执行「部署程序包」；事件日志出现「检查被阻止的 URI…允许该 URI」「为 https://… 获取暂存会话」；
+  对照本地不存在路径在参数校验阶段即报「找不到路径」——错误类型不同。问题改判为「缺失败可见性」。
+- **`-ForceApplicationShutdown` 只关该包关联进程**，不会关浏览器。
+- **断言不能锚在自然语言上**。文件头新增 `if errorlevel 1 echo` 后，T45 里锚 `"if errorlevel 1 echo"`
+  会命中第 11 行的提示句，`check > ps` 直接假失败。已改为从 `ps` 之后起找，并补
+  `CommandLineIndex` / `LineAt` 两个只认整行行首的辅助（这个坑本项目已踩三次）。
