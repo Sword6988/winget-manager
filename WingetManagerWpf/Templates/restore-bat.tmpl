@@ -47,15 +47,18 @@ echo   清单: "{{JSON_NAME}}"（{{COUNT}} 个软件包）
 {{MS_TIP}}
 echo.
 echo   脚本会先做环境准备，再执行 winget import，请保持网络畅通。
-echo   环境准备：升级已装软件 / 安装 Windows App Runtime / 更新 winget 预览版。
+echo   环境准备：升级已装软件 / 安装 Windows App Runtime /
+echo   更新 winget 预览版。
 echo   源里已下架的包会被自动跳过，不影响其余安装。
-echo   升级阶段会跳过 {{DEFERRED_ID}}：它一升级就可能中断代理，后面的导入会全部失败。
+echo   升级阶段会跳过 {{DEFERRED_ID}}：
+echo   它一升级就可能中断代理，后面的导入会全部失败。
 echo.
 echo   [!] 「升级已装软件」升的是整机所有有更新的软件，不限于本清单：
 echo       可能耗时数十分钟、可能要求重启，也会改掉你当前在用的软件版本。
 echo       只想要清单里的软件，下一步提示时直接回车跳过即可。
 echo.
-echo   若中途 Ctrl+C 或断电中断，请手动补一次清理，否则该包会被永久钉住、以后升不了：
+echo   若中途 Ctrl+C 或断电中断，请手动补一次清理，
+echo   否则该包会被永久钉住、以后升不了：
 echo     winget pin remove --id {{DEFERRED_ID}} --exact
 echo.
 pause
@@ -73,7 +76,8 @@ rem 正好是本脚本最想避免的失败模式。宁可不升级，也不能�
 winget pin list --accept-source-agreements >nul 2>&1
 if not errorlevel 1 goto :pin_ok
 echo   [!] 当前 winget 不支持 pin（需 1.6+），已跳过「升级全部软件」这一步。
-echo       原因：无法临时钉住 {{DEFERRED_ID}}，它升级后可能中断代理，导致后面导入全部失败。
+echo       原因：无法临时钉住 {{DEFERRED_ID}}，
+echo       它升级后可能中断代理，导致后面导入全部失败。
 echo       如需升级软件，请先更新 App Installer（应用安装程序）再重跑本脚本。
 goto :after_upgrade
 
@@ -102,8 +106,11 @@ winget pin add --id {{DEFERRED_ID}} --exact --blocking --accept-source-agreement
 if not errorlevel 1 goto :do_upgrade
 set "WP_TEMP_PIN="
 echo   [!] 临时包钉失败，已跳过「升级全部软件」这一步。
-echo       原因：没能钉住 {{DEFERRED_ID}}，硬升可能中断代理，导致后面导入全部失败。
-echo       可先手动执行 winget pin add --id {{DEFERRED_ID}} --exact --blocking 再重跑本脚本。
+echo       原因：没能钉住 {{DEFERRED_ID}}，硬升可能中断代理，
+echo       导致后面导入全部失败。
+echo       可先手动执行：
+echo         winget pin add --id {{DEFERRED_ID}} --exact --blocking
+echo       再重跑本脚本。
 goto :skip_upgrade
 
 :do_upgrade
@@ -124,7 +131,7 @@ winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget --ac
 rem 已安装 / 网络受限 / 源协议被拒都返回非 0：只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
 if errorlevel 1 echo   [i] Windows App Runtime 1.8 未安装成功（可能已装好或网络受限），可忽略，不影响后续导入。
 echo.
-echo   === 环境准备 [3/3] 更新 winget 预览版（PowerShell: Add-AppxPackage） ===
+echo   === 环境准备 [3/3] 更新 winget 预览版（Add-AppxPackage） ===
 rem Add-AppxPackage 的 -Path 接受 http/https URI（部署栈自行下载并校验签名），
 rem 所以这里不需要先落盘。它失败不算致命：网络被拦、或本机已是同版本/更新版本，
 rem 都会返回非 0——只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
@@ -141,7 +148,7 @@ if errorlevel 1 (
   echo.
   echo   ----------------------------------------
   echo   [x] 导入未全部成功（详见上方 winget 输出）。
-  echo       常见原因：网络不通、源同步失败、msstore 包未登录商店账号、包已下架。
+  echo       常见原因：网络不通 / 源同步失败 / 未登录商店账号 / 包已下架。
   echo       已装好的软件不受影响；环境修好后可重跑本脚本，已装的会自动跳过。
   echo.
   pause
