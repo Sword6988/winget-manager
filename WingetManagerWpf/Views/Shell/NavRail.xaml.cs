@@ -42,9 +42,6 @@ namespace WingetManagerWpf.Views.Shell
             ItemExport.IsChecked = destination == NavigationDestination.Export;
             ItemDiagnostics.IsChecked = destination == NavigationDestination.Diagnostics;
             ItemAbout.IsChecked = destination == NavigationDestination.About;
-
-            // 清单是默认主页：它比其他四个更常驻，字号用 SemiBold 标出「这是家」
-            ItemOverviewText.FontWeight = FontWeights.Normal;
         }
 
         /// <summary>

@@ -718,6 +718,34 @@ def check_risk_areas(parsed):
             issue("MINOR", "RTB-THREAD", r, 0, "RichTextBox 出现但无 Dispatcher.CheckAccess 保护（后台线程追加会崩）")
 
 
+# ════════════════ K. 深浅令牌同构（COLORS-PARITY） ════════════════
+
+def check_theme_parity():
+    """浅色与深色令牌字典的键集合必须逐键相等。
+
+    换主题靠「同一个键名换一个值」：深色少一个键 → 深色下解析到缺失资源会抛
+    ResourceReferenceKeyNotFoundException（而且只在深色模式复现）；深色多一个键 →
+    回到浅色时那个键没有定义，同样会炸，且更难发现。两边都报出来。
+    """
+    light = os.path.join(PROJ, "Theme", "Tokens.xaml")
+    dark = os.path.join(PROJ, "Theme", "Tokens.Dark.xaml")
+    if not (os.path.isfile(light) and os.path.isfile(dark)):
+        return
+
+    def keys_of(path):
+        return set(re.findall(r'x:Key="([^"]+)"', read_text(path)))
+
+    light_keys = keys_of(light)
+    dark_keys = keys_of(dark)
+
+    for key in sorted(light_keys - dark_keys):
+        issue("BLOCKER", "THEME-PARITY", "Theme/Tokens.Dark.xaml", 0,
+              "浅色有、深色缺的令牌 \"%s\"（深色模式会抛找不到资源）" % key)
+    for key in sorted(dark_keys - light_keys):
+        issue("MAJOR", "THEME-PARITY", "Theme/Tokens.xaml", 0,
+              "深色有、浅色缺的令牌 \"%s\"（切回浅色时该键无定义）" % key)
+
+
 # ════════════════════ 主流程 ════════════════════
 
 def main():
@@ -729,6 +757,7 @@ def main():
     parsed = check_xaml_structure()
     check_event_handlers(parsed)
     check_resources()
+    check_theme_parity()
     ns_files = namespace_to_file_map()
     check_xstatic(parsed, ns_files)
     props = collect_vm_properties()

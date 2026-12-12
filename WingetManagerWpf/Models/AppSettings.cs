@@ -34,6 +34,15 @@ namespace WingetManagerWpf.Models
         /// <summary>上次的导出完整路径（"" 表示未导出过）。</summary>
         public string ExportPath = string.Empty;
 
+        /// <summary>
+        /// 外观主题："Light" / "Dark"（"" 表示跟随默认 = Light）。
+        /// <para>
+        /// 存字符串而不是枚举：settings.json 是给人看、可手改的文件，
+        /// 写 <c>"Dark"</c> 比写 <c>1</c> 更不容易被误改，也不会因为枚举顺序变动而错位。
+        /// </para>
+        /// </summary>
+        public string Theme = string.Empty;
+
         /// <summary>是否有可用的窗口坐标（首次启动时没有，需要居中）。</summary>
         public bool HasWindowPosition
         {
@@ -52,7 +61,8 @@ namespace WingetManagerWpf.Models
                 LogHeight = LogHeight,
                 LogExpanded = LogExpanded,
                 Category = Category ?? string.Empty,
-                ExportPath = ExportPath ?? string.Empty
+                ExportPath = ExportPath ?? string.Empty,
+                Theme = Theme ?? string.Empty
             };
         }
     }

@@ -18,6 +18,7 @@ using WingetManagerWpf.Models;
 using WingetManagerWpf.Services;
 using WingetManagerWpf.ViewModels;
 using WingetManagerWpf.Views.Pages;
+using WingetManagerWpf.Views.Shell;
 
 namespace WingetManagerWpf.Views
 {
@@ -109,6 +110,9 @@ namespace WingetManagerWpf.Views
 
         /// <summary>默认导出路径只算一次：<see cref="AppPaths.DefaultExportPath"/> 会建目录。</summary>
         private string _exportPathCache;
+
+        /// <summary>当前布局档位（三档，见 <see cref="LayoutState"/>）。</summary>
+        private LayoutState _layoutState = LayoutState.Wide;
 
         /// <summary>
         /// 兼容入口：把「自己建一套服务」的老行为保留下来（旧调用点、手工调试都能用），
@@ -367,6 +371,7 @@ namespace WingetManagerWpf.Views
             snapshot.StatusText = _vm.StatusText;
             snapshot.SubTitle = _vm.SubTitle;
             snapshot.IsScanning = _vm.State == ViewState.Scanning;
+            snapshot.Theme = ThemeService.Applied;
             return snapshot;
         }
 
@@ -1373,15 +1378,66 @@ namespace WingetManagerWpf.Views
             _stickyDirty = true;
         }
 
+        /// <summary>
+        /// 三档响应式：Wide ≥1240 / Medium 1040–1240 / Compact 960–1040。
+        /// <para>
+        /// 只压缩不隐藏：搜索列从 460 收到 320 再收到 200（200 正好是它的 MinWidth），
+        /// 导航从 184 收到 60。所有入口在每一档都仍然可达 —— 这是「响应式」与
+        /// 「窄窗砍功能」的分界线。
+        /// </para>
+        /// <para>
+        /// 行内列（标签 / 版本）仍走 <see cref="Metrics.NarrowWidth"/> 那一套既有阈值，
+        /// 两套阈值互不干扰：行是内容密度问题，壳是布局问题。
+        /// </para>
+        /// </summary>
+        private void UpdateLayoutState()
+        {
+            LayoutState state;
+            if (ActualWidth >= Metrics.LayoutWide)
+            {
+                state = LayoutState.Wide;
+            }
+            else if (ActualWidth >= Metrics.LayoutMedium)
+            {
+                state = LayoutState.Medium;
+            }
+            else
+            {
+                state = LayoutState.Compact;
+            }
+
+            if (state == _layoutState)
+            {
+                return;
+            }
+
+            _layoutState = state;
+
+            switch (state)
+            {
+                case LayoutState.Wide:
+                    SearchColumn.MaxWidth = 460;
+                    Nav.SetCompact(false);
+                    break;
+                case LayoutState.Medium:
+                    SearchColumn.MaxWidth = 320;
+                    Nav.SetCompact(false);
+                    break;
+                default:
+                    SearchColumn.MaxWidth = 200;
+                    Nav.SetCompact(true);
+                    break;
+            }
+        }
+
         private void OnSizeChanged(object sender, SizeChangedEventArgs e)
         {
+            UpdateLayoutState();
+
             bool narrow = ActualWidth < Metrics.NarrowWidth;
             if (narrow != _narrow)
             {
                 _narrow = narrow;
-
-                // 导航栏同步收窄：窄窗把 184 压到 60，省下的 124px 全给列表
-                Nav.SetCompact(narrow);
 
                 // 只改可见性，不重建行：重建会丢掉当前的滚动位置与键盘焦点
                 for (int i = 0; i < _flatRows.Count; i++)

@@ -64,6 +64,9 @@ namespace WingetManagerWpf.ViewModels
         /// <summary>是否扫描中（决定「扫描」按钮文案与可用性）。</summary>
         public bool IsScanning { get; set; }
 
+        /// <summary>当前**生效**的主题（不是设置里待生效的那个）。</summary>
+        public AppTheme Theme { get; set; }
+
         /// <summary>是否找到了 winget。</summary>
         public bool HasWinget
         {

@@ -42,6 +42,13 @@ namespace WingetManagerWpf.Core
         /// <summary>窄窗阈值：小于此宽度隐藏标签列与版本列。</summary>
         public const double NarrowWidth = 1080;
 
+        // ── 布局三档（v7）：只压缩不隐藏，任何一档都能点到全部入口 ──
+        /// <summary>≥ 此宽度为 Wide（默认窗宽 1240）。</summary>
+        public const double LayoutWide = 1240;
+
+        /// <summary>≥ 此宽度为 Medium；低于此值进 Compact（导航收成图标）。</summary>
+        public const double LayoutMedium = 1040;
+
         // ── 统计卡 / 勾选框 / 版本列 ──
         public const double StatCardWidth = 104;
         public const double StatCardHeight = 70;

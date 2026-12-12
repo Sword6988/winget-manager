@@ -186,7 +186,7 @@
                 <Grid x:Name="CommandBar" Grid.Row="0" Background="{StaticResource Brush.Bg}">
                     <Grid Margin="16,0,16,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="6*" MinWidth="200" MaxWidth="460" />
+                            <ColumnDefinition x:Name="SearchColumn" Width="6*" MinWidth="200" MaxWidth="460" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="1*" MinWidth="16" />
                             <ColumnDefinition Width="Auto" />

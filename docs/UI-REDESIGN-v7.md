@@ -170,14 +170,14 @@
 
 统一自保：`qa_verify` 维持 `0/0/2`、SelfTest 源码级编译通过、单阶段原子提交、C# 7.3 语法守门。
 
-| 阶段 | 产出 | 回滚点 |
-|---|---|---|
-| **S0** 纯逻辑底座 | 只加接口 / RowModel / Coordinator + 扩测试，不动旧行为 | 删新增文件 |
-| **S1** 组合根迁移 | `AppServices` 上线，MainWindow 留旧 ctor 委派 | 恢复 `App.xaml.cs:115` |
-| **S2** 行可绑定化（**不虚拟化**） | `PackagesPage` 用 ItemsControl 绑定，截图逐像素等价 | 切回 `SectionsHost` |
-| **S3** 虚拟化 + 常驻吸顶头 | 开关默认关，800 行不卡后开启 | 关开关回 S2 |
-| **S4** 导航页面化 | 5 目的地上线，Dialog 留薄壳；Esc / 互斥 / Ctrl+E 全回归 | 薄壳切回 `ShowDialog` |
-| **S5** 主题 + 响应式收尾 | Dark 字典 + 设置重启生效 + LayoutState + 文档 | 设置空操作 + 删 Dark 字典 |
+| 阶段 | 产出 | 回滚点 | 状态 |
+|---|---|---|---|
+| **S0** 纯逻辑底座 | 只加接口 / RowModel / Coordinator + 扩测试，不动旧行为 | 删新增文件 | ✅ 完成 `e2ef33f` |
+| **S1** 组合根迁移 | `AppServices` 上线，MainWindow 留旧 ctor 委派 | 恢复 `App.xaml.cs:115` | ✅ 完成 `8814287` |
+| **S2** 行可绑定化（**不虚拟化**） | `PackagesPage` 用 ItemsControl 绑定，截图逐像素等价 | 切回 `SectionsHost` | ⏸ 未做（见 §13） |
+| **S3** 虚拟化 + 常驻吸顶头 | 开关默认关，800 行不卡后开启 | 关开关回 S2 | ⏸ 首期不做（§11） |
+| **S4** 导航页面化 | 5 目的地上线，Dialog 留薄壳；Esc / 互斥 / Ctrl+E 全回归 | 薄壳切回 `ShowDialog` | ✅ 完成 `b8f80a1` |
+| **S5** 主题 + 响应式收尾 | Dark 字典 + 设置重启生效 + LayoutState + 文档 | 设置空操作 + 删 Dark 字典 | ✅ 完成 |
 
 **首期 S0–S2 做到业务流程零回归**；S3–S5 为增量能力。
 
@@ -214,3 +214,32 @@
 - **内容生成失败**（如文件名 GBK 编不进）→ 沿用现网策略（`RestoreScriptMissing` + `Warnings`），**不回滚、不进新状态**（`CaseRestoreScriptMissing:1699` 守住这条已实装规则，核心流程零回归）。
 - **仅落盘事务**（prepare→commit→rollback）→ 走四态契约 `Succeeded / StagingFailed / CommitFailedRolledBack / RollbackFailed`。回滚语义精确为「恢复到导出前状态」：原本存在 → 写回原字节；原本不存在 → 删除新建文件；未提交 → 只清 `<target>.<guid>.tmp`；混合逐目标处理。写回 / 删除后**回读校验**通过才算 `RolledBack`，否则升级为 `RollbackFailed`（最高严重级）。
 - 三产物先全部写 `.tmp`（`Core/AtomicFile.cs:28/79/123`），再逐个 `Replace`（`:134`）；`ExportCoordinator` 编排多文件事务（AtomicFile 只有单文件原子写）。
+
+---
+
+## 13. 实现记录（与设计稿的偏差，均已落地）
+
+| 项 | 设计稿 | 实际实现 | 原因 |
+|---|---|---|---|
+| `AppServices` 位置 | `Views/Shell/` | **`Services/AppServices.cs`** | 它本身零 WPF 依赖；放在 `Services/` 才能被 `tests/SelfTest` 的通配链接编译进来，顺带守住「Services 层不得引 WPF」的纪律 |
+| 清单页形态 | `Views/Pages/PackagesPage`（搬出 1000+ 行 code-behind） | **就地宿主**：清单仍在 `MainWindow` 内容区，导航切 `ListSession` / `PagesHost` 的 Visibility | S2 未做时的最小可行方案。搬迁是无视觉收益的纯机械动作，在当前**无编译器**环境下盲搬 1500 行风险极高；两段内容已下沉到独立 Grid（`CommandBar` / `ListSession`），后续搬迁只需移动这两个块及其事件方法 |
+| 四页数据 | 绑定 `MainViewModel` | **`ShellSnapshot` 只读快照 + 事件回调** | 页面不该能反向调业务；快照是纯数据类，可被自测直接构造 |
+| 主题生效时机 | 启动期选字典 | `App.OnStartup` 里 `ThemeService.Apply` **重装 `Application.Resources` 的 MergedDictionaries**（先令牌后样式） | `App.xaml` 的字典在 `InitializeComponent` 时就解析完了；只有清空重装（此时还没有任何窗口）才能让 `Styles.xaml` 里的 `StaticResource` 重新绑定到新令牌 |
+| 响应式 | VM 的 `LayoutState` | `ViewModels/LayoutState.cs` 枚举 + `MainWindow.UpdateLayoutState()` | 阈值放 `Core/Metrics`（`LayoutWide=1240` / `LayoutMedium=1040`），行密度仍走既有 `NarrowWidth=1080`，两套阈值互不干扰 |
+| qa_verify 扩展 | 6 项 | 新增 **COLORS-PARITY**（浅/深令牌键集合逐键相等） | 这是换主题唯一能在无编译器环境下自动验证的契约；其余 5 项（绑定路径、事件处理器、x:Class↔csproj、分层纪律、资源键）已由既有检查覆盖 |
+
+### 未做项与条件
+
+- **S2 行可绑定化**：`PackageRowModel` / `GroupHeaderModel` 已在 S0 就位并有自测，但列表仍由 `RebuildList()` 直接构造 `PackageRowControl`。搬迁需要：① 把 `CommandBar` + `ListSession` 两段 XAML 移入 `PackagesPage`；② 同步移动 `RebuildList` / `CreateRow` / 吸顶头 / 行菜单 / 焦点移动等约 600 行；③ 截图逐像素回归。**建议在有 .NET 4.8 编译器的机器上做，且单独一次提交**。
+- **S3 行虚拟化**：`§11` 已定为一期不做（与吸顶 / 就地折叠 / 选择条留白 / 焦点索引全面耦合），默认关的开关也未引入。
+
+### 验证边界（重要）
+
+本机 .NET 编译器仍被安全策略拦截：**S1 / S4 / S5 全部改动只做了静态验证，未编译、未跑 SelfTest、未做真机 UI 回归**。已执行的验证：
+
+- `tools/qa_verify.py` → **BLOCKER=0 / MAJOR=0 / MINOR=2**（与基线一致；两条为 `Styles.xaml` 模板 namescope 内的良性重名）。
+- 新增 XAML 全部可被 XML 解析器解析；x:Class ↔ 路径 ↔ csproj 一一对应；所有 `Click` / `Checked` 事件处理器在对应 `.xaml.cs` 中存在。
+- 新旧令牌键集合逐键相等（COLORS-PARITY）。
+- 新增 C# 未使用 C# 8+ 语法；`ViewModels/` / `Services/` / `Models/` / `Core/` 内无 `System.Windows` 引用（守 SelfTest 通配链接）。
+
+**交付条件**：一次 .NET 4.8 编译 + 真机 12 项手工清单（见 §10），其中导航相关必须复核：Ctrl 1~5 切页、Esc 四级、导出中锁导航、960 窄窗导航收窄、深浅主题各启动一次。
