@@ -186,7 +186,7 @@ namespace WingetManagerWpf.Services
         /// </summary>
         /// <param name="maxPerRun">
         /// 本轮最多发起多少次 <c>winget show</c>（0 = 不限制）。传 <c>null</c> 表示
-        /// 「按环境变量 <c>WPM_META_MAX</c>，缺失/非法回落 60」——这样既有调用点
+        /// 「按环境变量 <c>WPM_META_MAX</c>，缺失/非法回落 <see cref="AppConfig.DefaultMetaMaxPerRun"/>」——这样既有调用点
         /// （MainViewModel 手上没有 <see cref="AppConfig"/> 实例）不用改也能拿到默认上限。
         /// </param>
         public static Task EnrichAsync(IWingetRepository repo, RuntimeCache cache, IEnumerable<string> pendingIds,

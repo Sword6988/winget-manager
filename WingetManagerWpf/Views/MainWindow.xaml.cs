@@ -65,6 +65,13 @@ namespace WingetManagerWpf.Views
 
         private readonly List<GroupSectionControl> _sectionOrder = new List<GroupSectionControl>();
 
+        /// <summary>
+        /// 列表重建耗时超过这个值才写日志：低于它的重建用户感知不到，记了只是噪音。
+        /// 取 30ms 而不是 16ms（一帧）：重建后有布局 + 渲染两拍，单独一次重建 30ms 以内
+        /// 叠加起来仍在「点下去有响应」的范围；超过 30ms 才值得进 app.log 供判断虚拟化。
+        /// </summary>
+        private const long ListRebuildLogThresholdMs = 30;
+
         // ── 吸顶头的 Y 表缓存（只有布局变化时才重算） ──
         private readonly List<double> _sectionTops = new List<double>();
         private readonly List<string> _sectionTitles = new List<string>();
@@ -856,6 +863,12 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
+            // 计时只为回答一个问题：这个「全量实例化 + 重新绑定」的路径到底慢不慢，
+            // 值不值得上虚拟化（见 docs/UI-REDESIGN-v7.md §11/S3 的延后决定）。
+            // 调用频率是每次搜索防抖/筛选/勾选，逐次打日志会把 app.log 冲成噪音，
+            // 所以只在 ≥30ms（可能被感知的一档）时记一行；正常规模下日志里应该是空的。
+            var rebuildClock = System.Diagnostics.Stopwatch.StartNew();
+
             string[] keywords = _vm.HighlightKeywords;
 
             // S2：列表渲染改走「可绑定模型树」——ListPresenter 用同一条可见谓词把
@@ -913,6 +926,12 @@ namespace WingetManagerWpf.Views
             _stickyDirty = true;
             UpdateStickyHeader();
             UpdateEmptyPanel();
+
+            rebuildClock.Stop();
+            if (_log != null && rebuildClock.ElapsedMilliseconds >= ListRebuildLogThresholdMs)
+            {
+                _log.Info(Strings.LogListRebuild(rebuildClock.ElapsedMilliseconds, _flatRows.Count));
+            }
         }
 
         /// <summary>

@@ -269,6 +269,16 @@ namespace WingetManagerWpf.Core
                    + "，剩余下次继续（可用环境变量 WPM_META_MAX 调整每轮上限，0 表示不限）。";
         }
 
+        /// <summary>
+        /// 列表重建耗时（只在慢到可能被用户感知时才打这一行，见 MainWindow.RebuildList）。
+        /// 用途是给「要不要上虚拟化」提供真实数据 —— 日志里没有这行，就意味着这次重建在阈值内。
+        /// </summary>
+        public static string LogListRebuild(long elapsedMs, int rows)
+        {
+            return "列表重建 " + elapsedMs.ToString(Inv) + " ms / " + rows.ToString(Inv)
+                   + " 行（超过 30ms 阈值才记录）。";
+        }
+
         // ── 导出相关失败 ──
         public const string LogRestoreScriptFailedPrefix = "恢复脚本生成失败（清单已导出）：";
         public const string LogUninstallListFailedPrefix = "无法重装清单生成失败：";

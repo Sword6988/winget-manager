@@ -52,7 +52,10 @@
 
 **结论**：非虚拟化，配合两条性能纪律 ——
 ① 构建/重建时 `ItemsControl.BeginInit/EndInit` 包裹，结束后一次性 `InvalidateMeasure`；
-② **只改计数不重建**：勾选/全选/反选/胶囊计数变化走 `UpdateCounts()`，仅当「可见集合」变化时才 `RebuildList()`（原版同策略：`_update_all_counts` vs `_rebuild_list`）。
+② **只改计数不重建**：勾选/全选/反选/胶囊计数变化走 `UpdateCounts()`，仅当「可见集合」变化时才 `RebuildList()`（原版同策略：`_update_all_counts` vs `_rebuild_list`）；
+③ **给「要不要虚拟化」留数据**：`RebuildList` 全程 `Stopwatch` 计时，只在 ≥30ms 时写一行
+`列表重建 N ms / M 行`（`Strings.LogListRebuild`）。日志里没有这行 = 该次重建在阈值内，
+所以 S3 是否启动由 `app.log` 决定，不靠「感觉有点卡」拍板。
 
 ### 1.3 自绘 vs 模板：取舍原则
 

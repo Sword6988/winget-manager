@@ -22,14 +22,20 @@ namespace WingetManagerWpf.Core
         public const int DefaultMetadataTtlDays = 90;
 
         /// <summary>
-        /// 单轮元数据核查最多发起多少次 <c>winget show</c>（0 = 不限制）。默认 60。
+        /// 单轮元数据核查最多发起多少次 <c>winget show</c>（0 = 不限制）。默认 20。
         /// <para>
-        /// 为什么需要上限：核查是串行的、单包最坏 30s，300 个包全查一遍就是两个半小时，
-        /// 期间 winget 全局互斥一直被它按着，用户想扫描只能等。60 是「一轮能查出结果」
-        /// 与「绝不把机器占住」之间的折中；没查完的下次扫描自动续上（缓存里已有结论的不再查）。
+        /// 为什么需要上限：核查是串行的、单包 0.5–2s（最坏 30s），300 个包全查一遍就是半小时以上，
+        /// 期间 winget 全局互斥一直被它按着，用户想扫描、或自己在 cmd 里跑 winget，
+        /// 都会撞 <c>0x8A150001</c>「另一个安装程序正在运行」。
+        /// </para>
+        /// <para>
+        /// 为什么是 20 而不是 60：每两条之间还有 <see cref="Metrics.EnrichGapMs"/> = 200ms 的呼吸，
+        /// 20 条约 20–40s 占住互斥，一轮下来用户基本无感；60 条要 1 分钟以上，等于把机器借给它。
+        /// 没查完的下次扫描自动续上（<see cref="RuntimeCache"/> 持久化，已查过的不再查），
+        /// 所以「少查几条」不损失覆盖率，只把工作摊到多轮。要一次查完可设 <c>WPM_META_MAX=0</c>。
         /// </para>
         /// </summary>
-        public const int DefaultMetaMaxPerRun = 60;
+        public const int DefaultMetaMaxPerRun = 20;
 
         private const int CommandTimeoutMin = 10;
         private const int CommandTimeoutMax = 3600;
@@ -46,7 +52,7 @@ namespace WingetManagerWpf.Core
         /// 声明成可选参数是为了让既有四参调用点（含自测）无需改动即可继续编译。
         /// </param>
         /// <param name="metaMaxPerRun">
-        /// 单轮核查上限，默认 60（= <see cref="DefaultMetaMaxPerRun"/>），0 = 不限制。
+        /// 单轮核查上限，默认 20（= <see cref="DefaultMetaMaxPerRun"/>），0 = 不限制。
         /// 同样是可选参数，老的四参/五参调用点原样编译。
         /// </param>
         public AppConfig(string wingetExe, string wingetError, int commandTimeout, int cacheTtlSeconds,
@@ -84,7 +90,7 @@ namespace WingetManagerWpf.Core
         public int MetadataTtlDays { get; private set; }
 
         /// <summary>
-        /// 单轮元数据核查最多发起多少次 <c>winget show</c>，0~10000，默认 60；0 = 不限制。
+        /// 单轮元数据核查最多发起多少次 <c>winget show</c>，0~10000，默认 20；0 = 不限制。
         /// 环境变量 <c>WPM_META_MAX</c>。见 <see cref="DefaultMetaMaxPerRun"/> 的推导。
         /// </summary>
         public int MetaMaxPerRun { get; private set; }
