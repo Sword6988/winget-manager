@@ -38,7 +38,8 @@ namespace WingetManagerWpf.Services
     /// </para>
     /// <para>
     /// 回滚语义精确为「恢复到导出前状态」：导出前存在 → 写回原字节；导出前不存在 → 删除本次新建；
-    /// 未提交 → 只清临时文件。写回 / 删除后**回读校验**通过才算回滚成功，否则升级为
+    /// 连**正在提交的那一个**（commit 抛异常时的下标）也要回滚，因为它可能已经被就地截断。
+    /// 写回 / 删除后**回读校验**通过才算回滚成功，否则升级为
     /// <see cref="ExportOutcome.RollbackFailed"/>（最高严重级，UI 提示「部分文件可能已改变，请检查」）。
     /// </para>
     /// <para>
@@ -155,22 +156,35 @@ namespace WingetManagerWpf.Services
             }
             catch (Exception ex)
             {
-                // commit 中途失败：回滚已提交的前 committed 个 + 清理未提交的临时文件
+                // commit 中途失败：回滚「已提交的」+「正在提交的那一个」（下标 i == committed），
+                // 并清掉所有临时文件。
+                //
+                // 为什么必须带上 i == committed：Commit 内部的 FallbackCopy 是「就地截断 + 写」
+                // （File.Copy 到已存在的目标会先截断），如果它在截断之后才失败（磁盘满 / IO 错误 /
+                // 目标中途被设成只读），那个目标的原内容已经没了。它既不在 committed 里
+                // （committed 只在成功后自增），也不是「完全没动过」，只回滚 i &lt; committed
+                // 就会把它留在半截状态，还回报 CommitFailedRolledBack（「已全部恢复」）——
+                // 数据丢失 + 谎报，这是本类最不能出的错。
+                //
+                // Restore 的两种判据（导出前存在 → 写回原字节；不存在 → 删除）对「没被改动过」
+                // 的目标是无害空操作，所以多回滚一个的代价只是一次回读，换掉「半截文件」的风险。
+                // 真回不动（例如目标仍被占用）会返回失败说明，outcome 如实升级成 RollbackFailed。
                 var rollbackFailures = new List<string>();
                 for (int i = 0; i < staged.Count; i++)
                 {
                     StagedFile file = staged[i];
-                    if (i < committed)
+
+                    // 已提交的那些临时文件早被 Move/Replace 吃掉，这里是空操作；
+                    // 失败的那一个可能还留着临时文件，先清掉再回滚（Restore 自己也会建临时文件）
+                    TryDelete(file.Temp);
+
+                    if (i <= committed)
                     {
                         string fail = Restore(file);
                         if (fail != null)
                         {
                             rollbackFailures.Add(fail);
                         }
-                    }
-                    else
-                    {
-                        TryDelete(file.Temp);
                     }
                 }
 

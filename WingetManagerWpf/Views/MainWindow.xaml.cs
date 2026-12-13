@@ -107,7 +107,10 @@ namespace WingetManagerWpf.Views
         /// <summary>「更多」菜单：留着引用是为了 Esc 能先关它（①关浮层的最高优先）。</summary>
         private ContextMenu _moreMenu;
 
-        /// <summary>默认导出路径只算一次：<see cref="AppPaths.DefaultExportPath"/> 会建目录。</summary>
+        /// <summary>
+        /// 导出初始路径缓存：算一次就够（<see cref="AppPaths.DefaultExportPath"/> 会建目录）。
+        /// <c>null</c> 表示「该重算了」—— 导出成功后要置空，否则界面上的路径会停在旧值。
+        /// </summary>
         private string _exportPathCache;
 
         /// <summary>当前布局档位（三档，见 <see cref="LayoutState"/>）。</summary>
@@ -341,15 +344,7 @@ namespace WingetManagerWpf.Views
         {
             if (_exportPathCache == null)
             {
-                try
-                {
-                    _exportPathCache = AppPaths.DefaultExportPath();
-                }
-                catch (Exception)
-                {
-                    // 导出目录建不出来不该拦住页面渲染：退化成「未指定」
-                    _exportPathCache = string.Empty;
-                }
+                _exportPathCache = ResolveExportInitialPath();
             }
 
             var snapshot = new ShellSnapshot();
@@ -1680,7 +1675,7 @@ namespace WingetManagerWpf.Views
 
         public void ShowAbout()
         {
-            string exportPath = AppPaths.DefaultExportPath();
+            string exportPath = ResolveExportInitialPath();
             AboutDialog.ShowAbout(this, exportPath, AppPaths.SelectionFile,
                                   _log != null ? _log.FilePath : null, BuildDiagnosticText());
         }
@@ -1691,6 +1686,56 @@ namespace WingetManagerWpf.Views
         }
 
         // ══════════════════════════ 导出 ══════════════════════════
+
+        /// <summary>
+        /// 导出初始路径：优先「上次成功导出的路径」（<see cref="AppSettings.ExportPath"/>），
+        /// 不可用时回落到 exe 旁的默认导出目录。
+        /// <para>
+        /// 这条记忆是 PRD P0-F.2 的要求（导出后仍记录本次路径）。早先只写不读，
+        /// 导出对话框注释里的「下次打开默认用它」是一句空话；现在真读回来 ——
+        /// 但必须校验：上次导到 U 盘 / 已删除的目录时，直接拿它当初始值会让用户一点「导出」就失败。
+        /// 判据是「所在目录还在」，文件本身不存在没关系（导出就是去写它）。
+        /// </para>
+        /// </summary>
+        private string ResolveExportInitialPath()
+        {
+            string remembered = _settings != null ? _settings.ExportPath : null;
+            if (IsUsableExportPath(remembered))
+            {
+                return remembered;
+            }
+
+            try
+            {
+                return AppPaths.DefaultExportPath();
+            }
+            catch (Exception)
+            {
+                // 导出目录建不出来不该拦住页面渲染：退化成「未指定」
+                return string.Empty;
+            }
+        }
+
+        /// <summary>「上次导出路径」是否还能用：能解析成绝对路径，且所在目录仍然存在。</summary>
+        private static bool IsUsableExportPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+
+            try
+            {
+                string full = Path.GetFullPath(path);
+                string dir = Path.GetDirectoryName(full);
+                return !string.IsNullOrEmpty(dir) && Directory.Exists(dir);
+            }
+            catch (Exception)
+            {
+                // 含非法字符 / 路径过长 / 盘符已不存在：一律按不可用处理
+                return false;
+            }
+        }
 
         /// <summary>
         /// 导出入口。真正的「选路径 → 写三产物 → 成功页」流程都在
@@ -1724,7 +1769,7 @@ namespace WingetManagerWpf.Views
                 return;
             }
 
-            string initialPath = AppPaths.DefaultExportPath();
+            string initialPath = ResolveExportInitialPath();
 
             var dialog = new ExportDialog(
                 selected,
@@ -1746,6 +1791,9 @@ namespace WingetManagerWpf.Views
                 bool? result = dialog.ShowDialog();
                 if (result == true && dialog.Result != null)
                 {
+                    // 导出对话框已经把本次路径写回 settings:ExportPath；
+                    // 缓存必须置空，否则下面的 RefreshActivePage 还会显示上一次的旧路径
+                    _exportPathCache = null;
                     Flash(Strings.ExportDoneTitle(dialog.Result.PackageCount));
                 }
             }

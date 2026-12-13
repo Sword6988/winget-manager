@@ -105,7 +105,7 @@
 1. 导出对话框（约 560px 宽，两页）：
    - **表单页**：保存路径行 + `更改…`、目标同名文件存在时琥珀色提示并把主按钮文案改为「覆盖导出」、msstore 来源提示、`导出`/`取消`。
    - **成功页**：✓ 徽章 + 三个产物文件清单（含完整路径）+ 双提示语（如何在新机恢复）+「导出后打开文件夹」勾选行 + `关闭`。
-2. 默认导出路径：exe 所在目录下的「Export」文件夹（自动创建，已存在则直接用；用 exe 真实位置而非工作目录，从任何位置启动都落 exe 旁）；目录建不出时回退 `D:\apps.json` → `文档\apps.json`；导出后仍记录本次路径。
+2. 默认导出路径：exe 所在目录下的「Export」文件夹（自动创建，已存在则直接用；用 exe 真实位置而非工作目录，从任何位置启动都落 exe 旁）；目录建不出时回退 `D:\apps.json` → `文档\apps.json`；导出后仍记录本次路径（下次打开当初始值；该目录已不存在时回落默认导出目录，避免一点「导出」就失败）。
 3. 三个产物（同目录、原子写）：
    - `apps.json`：winget packages schema `2.0`，`$schema` = `https://aka.ms/winget-packages.schema.2.0.json`；`Sources` 按 `winget` / `msstore` 分组（空组不写），`SourceDetails` 用固定常量；`WinGetVersion` 必须数字开头（正则 `^v?(\d+(?:\.\d+){1,3}([-+][0-9A-Za-z.\-]+)?)`，不符则 `1.0.0`）；`CreationDate` 本地时间 ISO 格式；`Packages` 含 `PackageIdentifier` / `Version`。
    - `恢复-<stem>.bat`：**GBK 编码 + CRLF + `chcp 936`**（开篇 `setlocal EnableExtensions DisableDelayedExpansion`；先记下进入时的代码页、三条出口都还原，不在已有 cmd 窗口里留下代码页改动）；检查 winget 是否可用、检查管理员权限（`fltmc` 与 `net session` 取并集，Server 服务被停时也不会把管理员误判成普通用户）；导入前依次执行环境准备三条命令（`winget upgrade --all`；`winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget --accept-package-agreements --accept-source-agreements`；`powershell -NoProfile -NonInteractive -Command "Add-AppxPackage -Path "https://aka.ms/getwingetpreview" -ForceApplicationShutdown"`——不带 `-ExecutionPolicy Bypass`，`-Command` 传入的字符串不受执行策略约束），任一条失败不中断后续步骤；执行 `winget import -i "%~dp0<文件名>" --accept-package-agreements --accept-source-agreements --ignore-unavailable`；文件名中 `%` 双写转义；无法用 GBK 编码时报用户可读错误（不静默丢字符）。

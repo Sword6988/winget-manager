@@ -19,7 +19,8 @@ namespace WingetManagerWpf.Views
     /// <para>
     /// 职责边界：本类只做 UI 与落盘的**编排**——三产物的字节内容全部来自
     /// <see cref="ExportProfiles"/>（编码规则都在那边，别在这里二次处理）。
-    /// 导出成功后把 <c>settings.ExportPath</c> 写回并落盘，下次打开默认用它。
+    /// 导出**确实落盘**后把 <c>settings.ExportPath</c> 写回并落盘，下次打开由
+    /// <c>MainWindow.ResolveExportInitialPath</c> 读回来当初始值（目录已不在则回落到默认导出目录）。
     /// </para>
     /// <para>
     /// 模态窗口 + <see cref="Window.ShowDialog"/>：导出过程中主窗口必须不可交互，
@@ -280,7 +281,12 @@ namespace WingetManagerWpf.Views
 
                 Result = result;
 
-                if (_settings != null)
+                // 记住本次路径，供下次打开当初始值。**只有清单真的落盘才记**：
+                // 记一条指向不存在文件的路径，下次一打开就停在「覆盖导出」上，
+                // 用户以为自己上次导出过。清单写失败会直接抛（走不到这里），
+                // 这里是兜住「返回了结果但文件不在」的极端情况。
+                if (_settings != null && result != null && !string.IsNullOrEmpty(result.JsonPath)
+                    && SafeFileExists(result.JsonPath))
                 {
                     _settings.ExportPath = result.JsonPath;
                     if (_settingsStore != null)
@@ -648,6 +654,24 @@ namespace WingetManagerWpf.Views
             }
 
             return false;
+        }
+
+        /// <summary>路径存在性探测：路径长到 API 都不接受时按「不存在」处理，绝不把异常抛给界面。</summary>
+        private static bool SafeFileExists(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+
+            try
+            {
+                return File.Exists(path);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         /// <summary>清单文件的 stem（不带扩展名）；推不出来时回落 apps。</summary>
