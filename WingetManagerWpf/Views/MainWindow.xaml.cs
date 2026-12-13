@@ -463,7 +463,6 @@ namespace WingetManagerWpf.Views
             InvertButton.Content = Strings.ButtonInvert;
             ClearSelectionButton.Content = Strings.ButtonClearSelection;
 
-            AboutButton.ToolTip = "关于 " + Strings.WindowTitle;
             MinimizeButton.ToolTip = "最小化";
             MaximizeButton.ToolTip = "最大化";
             CloseWindowButton.ToolTip = "关闭";
@@ -488,7 +487,6 @@ namespace WingetManagerWpf.Views
             SearchBox.TextChanged += OnSearchTextChanged;
             ClearSearchButton.Click += OnClearSearchClick;
 
-            AboutButton.Click += delegate { NavigateTo(NavigationDestination.About); };
             MinimizeButton.Click += delegate { WindowState = WindowState.Minimized; };
             MaximizeButton.Click += delegate { ToggleMaximize(); };
             CloseWindowButton.Click += delegate { Close(); };

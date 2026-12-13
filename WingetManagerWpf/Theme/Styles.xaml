@@ -184,12 +184,20 @@
     </Style>
 
     <!-- ══════════════════ 标题栏窗口按钮 ══════════════════ -->
-    <!-- 46×32：比 v4 的 36×30 更接近 Win11 的命中区（46×32 是系统 caption 按钮的标准尺寸） -->
+    <!--
+        44×34（v7 放大）：标题栏行高 48 固定，34 高上下各留 7px 呼吸；
+        宽度收到 44 是为了把多出来的 2px 让给按钮间距（4px）而不是让它们贴边。
+        圆角 9 不用 Corner.Tag（=4，方得像标签，不像按钮）：44×34 的命中区上
+        9 才是「圆润但不圆成胶囊」的比例，也接近 Win11 caption 按钮的观感。
+        FocusVisualStyle=None：标题栏按钮不是表单控件，点击后留一圈虚线焦点框
+        在视觉上像「没画完」，键盘导航仍可用（Tab 顺序不变）。
+    -->
     <Style x:Key="Button.WindowButton" TargetType="Button">
-        <Setter Property="Width" Value="46" />
-        <Setter Property="Height" Value="32" />
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="34" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Foreground" Value="{StaticResource Brush.Muted}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Padding" Value="0" />
@@ -197,7 +205,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd"
-                            CornerRadius="{StaticResource Corner.Tag}"
+                            CornerRadius="9"
                             Background="{TemplateBinding Background}"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center"
@@ -223,7 +231,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd"
-                            CornerRadius="{StaticResource Corner.Tag}"
+                            CornerRadius="9"
                             Background="{TemplateBinding Background}"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center"
@@ -236,7 +244,7 @@
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.Err}" />
-                            <Setter Property="Opacity" Value="0.85" />
+                            <Setter Property="Opacity" Value="0.92" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -248,76 +256,65 @@
     <!-- 为什么不用字体字符（ⓘ ─ □ ✕ ❐）：字形随字体漂移、❐ 常缺字、小字号抗锯齿发虚。
          矢量描边线宽与光学居中完全可控，任意 DPI 下都锐利。
          描边色绑定宿主 Button 的 Foreground，hover/pressed 改 Foreground 即可联动换色。
-         统一规格：13×13 画布、1.2 描边、圆角线帽。 -->
-    <DataTemplate x:Key="Glyph.Window.Info">
-        <Viewbox Width="13" Height="13">
-            <Canvas Width="13" Height="13">
-                <Ellipse Canvas.Left="1.75"
-                         Canvas.Top="1.75"
-                         Width="9.5"
-                         Height="9.5"
-                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                         StrokeThickness="1.2" />
-                <Ellipse Canvas.Left="6"
-                         Canvas.Top="3.6"
-                         Width="1.4"
-                         Height="1.4"
-                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                <Path Data="M6.7,6.2 V9.4"
-                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      StrokeThickness="1.2"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round" />
-            </Canvas>
-        </Viewbox>
-    </DataTemplate>
-
+         v7 规格：16×16 画布、1.45 描边（Close 1.5）、圆角线帽。
+         坐标是**在 16 画布上重新布的**，不是把 13 画布的旧点乘系数：
+         旧版按 13 布点时描边余量只有 0.5，放大后直接套比例会把四条边的余量算错，
+         出现「右边贴边、左边空一块」的不居中。 -->
+    <!-- 最小化：一根水平线，视觉居中在 y=8（描边圆头会各外扩 0.725，故端点从 3.6 到 12.4） -->
     <DataTemplate x:Key="Glyph.Window.Minimize">
-        <Viewbox Width="13" Height="13">
-            <Canvas Width="13" Height="13">
-                <Path Data="M3,6.5 H10"
+        <Viewbox Width="16" Height="16">
+            <Canvas Width="16" Height="16">
+                <Path Data="M3.6,8 H12.4"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      StrokeThickness="1.2"
+                      StrokeThickness="1.45"
                       StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
 
+    <!-- 最大化：圆角方框，外框 3.2…12.8（几何路径内缩半个描边 = 3.925…12.075，圆角半径 1.6） -->
     <DataTemplate x:Key="Glyph.Window.Maximize">
-        <Viewbox Width="13" Height="13">
-            <Canvas Width="13" Height="13">
-                <Path Data="M4.2,3.1 H8.8 A1.1,1.1 0 0 1 9.9,4.2 V8.8 A1.1,1.1 0 0 1 8.8,9.9 H4.2 A1.1,1.1 0 0 1 3.1,8.8 V4.2 A1.1,1.1 0 0 1 4.2,3.1 Z"
+        <Viewbox Width="16" Height="16">
+            <Canvas Width="16" Height="16">
+                <Path Data="M5.525,3.925 H10.475 A1.6,1.6 0 0 1 12.075,5.525 V10.475 A1.6,1.6 0 0 1 10.475,12.075 H5.525 A1.6,1.6 0 0 1 3.925,10.475 V5.525 A1.6,1.6 0 0 1 5.525,3.925 Z"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      StrokeThickness="1.2"
+                      StrokeThickness="1.45"
                       StrokeLineJoin="Round" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
 
-    <!-- 还原态：前小圆角方 + 右上残边（前方面板盖住后方左下，只画可见部分） -->
+    <!--
+        还原态：前圆角方（左下，3.9…9.5 × 6.8…12.4，r1.5）
+        + 后方**只画顶边与右竖线**的 L（`M6.7,3.9 H10.2 A… V7.4`）。
+        层级靠两件事读出来：① 后方竖线在前框右侧留 0.75 的净缝（前框右沿视觉 10.225，
+        后方竖线左沿 10.975）；② 后方竖线**只走到前框上沿附近就收尾**，不跟着往下拖，
+        否则那条长竖线会和前框右沿一起糊成一个「6」字（v7 二改修订）。
+    -->
     <DataTemplate x:Key="Glyph.Window.Restore">
-        <Viewbox Width="13" Height="13">
-            <Canvas Width="13" Height="13">
-                <Path Data="M5.4,3.1 H8.8 A1.1,1.1 0 0 1 9.9,4.2 V7.5"
+        <Viewbox Width="16" Height="16">
+            <Canvas Width="16" Height="16">
+                <Path Data="M6.7,3.9 H10.2 A1.5,1.5 0 0 1 11.7,5.4 V7.4"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      StrokeThickness="1.2"
+                      StrokeThickness="1.45"
                       StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" />
-                <Path Data="M4.2,5.7 H7.4 A1.1,1.1 0 0 1 8.5,6.8 V10 A1.1,1.1 0 0 1 7.4,11.1 H4.2 A1.1,1.1 0 0 1 3.1,10 V6.8 A1.1,1.1 0 0 1 4.2,5.7 Z"
+                <Path Data="M5.4,6.8 H8 A1.5,1.5 0 0 1 9.5,8.3 V10.9 A1.5,1.5 0 0 1 8,12.4 H5.4 A1.5,1.5 0 0 1 3.9,10.9 V8.3 A1.5,1.5 0 0 1 5.4,6.8 Z"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      StrokeThickness="1.2"
+                      StrokeThickness="1.45"
                       StrokeLineJoin="Round" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
 
+    <!-- 关闭：叉，两笔对角（4.2…11.8），描边 1.5 略粗于其余字形——红色 hover 下要压得住底色 -->
     <DataTemplate x:Key="Glyph.Window.Close">
-        <Viewbox Width="13" Height="13">
-            <Canvas Width="13" Height="13">
-                <Path Data="M4,4 L9,9 M9,4 L4,9"
+        <Viewbox Width="16" Height="16">
+            <Canvas Width="16" Height="16">
+                <Path Data="M4.2,4.2 L11.8,11.8 M11.8,4.2 L4.2,11.8"
                       Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      StrokeThickness="1.25"
+                      StrokeThickness="1.5"
                       StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" />
             </Canvas>
