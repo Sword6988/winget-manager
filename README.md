@@ -7,7 +7,7 @@
 >
 > 📍 **所在分支**：`wpf-rewrite`，本仓库唯一分支，也是默认分支。原 Python/PySide 版（`master`）与 WinUI 3 重写线（`winui3-rewrite`）已移除；如需追溯历史实现，可从 Git 提交记录查找。
 
-- 版本：2.18.4（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧的界面修订在此独立递增）
+- 版本：2.19.0（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧独立递增：第二位用于整轮界面重构，第三位用于常规修订）
 - 界面语言：中文
 - 零 NuGet 依赖：只用 .NET Framework 4.8 自带程序集
 - 不想自己编译？直接下 exe：[**WPF 版发布页**](https://github.com/Sword6988/winget-manager/releases?q=wpf)
