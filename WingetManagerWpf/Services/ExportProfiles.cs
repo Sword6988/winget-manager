@@ -763,13 +763,14 @@ namespace WingetManagerWpf.Services
                 });
         }
 
-        // ── 自动排除：运行库 / 系统自带 / 驱动 / 清单已含 ─────────────────────
+        // ── 自动排除：运行库 / 系统自带 / 驱动 / 清单已含 / 附加产物 ───────────
         //
-        // 这份页面的用途是「重装系统后照着把软件装回来」，不是装机清单的全集。四类内容不该占位置：
+        // 这份页面的用途是「重装系统后照着把软件装回来」，不是装机清单的全集。五类内容不该占位置：
         //   运行库   装软件时自己就带回来（缺了对应软件会提示找不到 DLL）；
         //   系统自带 随 Windows 回来，或从商店「库」里重新获取；
         //   驱动     由厂商工具 / Windows Update 补，照清单手装反而容易装错版本；
-        //   清单已含 恢复脚本本来就会装，这里再列一遍等于让人装两遍。
+        //   清单已含 恢复脚本本来就会装，这里再列一遍等于让人装两遍；
+        //   附加产物 主程序回来时自己就跟着回来，主程序也在清单里就不必单列。
         //
         // 判定原则：只排除「明显成立」的。少排一项的代价是多看一眼，误排一项的代价是重装后漏装，
         // 后者不可接受。所以关键词表刻意写窄（不写 "graphics" 这种会误伤绘图软件的词），
@@ -778,7 +779,12 @@ namespace WingetManagerWpf.Services
         private static readonly string[] RuntimeHints =
         {
             "redistributable", "vcredist", "runtime", "framework package", ".net native",
-            "handwriting", "directx", "运行库", "visual c++"
+            "handwriting", "directx", "运行库", "visual c++",
+            // 火绒等安全软件装完留下的右键菜单扩展（HRContextMenu / *ContextMenu）：
+            // 宿主软件回来时它自己就跟着回来，没有独立安装包。只按**显示名**匹配，
+            // 所以像 PixPin（包键含 pixpincontextmenu 但显示名是 PixPin）这类正常应用不会命中。
+            // 有意不收中文「右键菜单」：右键菜单管理/增强工具本身是正常软件，收进来会误杀。
+            "hrcontextmenu", "contextmenu"
         };
 
         private static readonly string[] BuiltinHints =
@@ -786,6 +792,24 @@ namespace WingetManagerWpf.Services
             "microsoft edge", "game bar", "windows package manager", "winget source",
             "windows 计算器", "windows 记事本", "windows 照片", "windows 画图",
             "截图工具", "snipping tool", "screensketch"
+        };
+
+        /// <summary>
+        /// 随系统走的 msix 家族前缀。家族名（发布者 + 产品）稳定，显示名随系统语言变，
+        /// 所以按包键前缀判：Windows 记事本/计算器、截图工具、App Installer 源包，
+        /// 以及随系统更新的 WebP 编解码扩展（<c>microsoft.webpimageextension</c>）。
+        /// <para>
+        /// 必须**逐条列明产品前缀**，绝不能放宽到 <c>msix\microsoft.</c> —— 与
+        /// <see cref="KnownNames"/> 厂商段是同一个教训：Office、Visual Studio 也是
+        /// Microsoft 发布的，宽匹配会把真正要手装的软件一起藏掉。
+        /// </para>
+        /// </summary>
+        private static readonly string[] BuiltinMsixPrefixes =
+        {
+            @"msix\microsoft.windows",
+            @"msix\microsoft.winget.",
+            @"msix\microsoft.screensketch",
+            @"msix\microsoft.webpimageextension"
         };
 
         private static readonly string[] DriverHints =
@@ -804,6 +828,58 @@ namespace WingetManagerWpf.Services
             "service", "服务", "helper", "辅助", "update", "更新", "maintenance"
         };
 
+        /// <summary>
+        /// 一条「附加产物归主」规则：附加产物特征（精确）+ 主程序家族关键词。
+        /// 两边同时命中才排除；宿主不在时保守保留，避免误杀孤立组件。
+        /// </summary>
+        private sealed class SatelliteHostRule
+        {
+            public SatelliteHostRule(string label, string[] satelliteFeatures, string[] hostFeatures)
+            {
+                Label = label;
+                SatelliteFeatures = satelliteFeatures;
+                HostFeatures = hostFeatures;
+            }
+
+            /// <summary>规则名，只用于注释/排查，不参与判定。</summary>
+            public string Label { get; private set; }
+
+            /// <summary>附加产物的精确特征（显示名或包键里的一段）。</summary>
+            public string[] SatelliteFeatures { get; private set; }
+
+            /// <summary>主程序家族关键词（显示在名字或包键里即算宿主）。</summary>
+            public string[] HostFeatures { get; private set; }
+        }
+
+        /// <summary>
+        /// 附加产物 → 主程序家族的显式规则表。
+        /// <para>
+        /// **必须与 <c>tools/rebuild_uninstallable_html.py</c> 顶部的
+        /// <c>SATELLITE_HOST_RULES</c> 逐条一致**（两边都要同步，脚本的
+        /// <c>--check</c> 会程序化比对）。只收逐条列明的产品特征：
+        /// 附加产物特征绝不用裸 <c>office</c> / <c>vs</c> 这种宽词，否则主程序自己也会被判附加产物。
+        /// </para>
+        /// </summary>
+        private static readonly SatelliteHostRule[] SatelliteHostRules =
+        {
+            // Office 家族：主程序是 Microsoft 365 企业应用版（键含 o365proplusretail），
+            // 以下三项是它带回来、不必单列的附加产物：
+            //   Microsoft.Office.ActionsServer        → 特征 microsoft.office.actionsserver
+            //   OfficePushNotificationsUtility        → 特征 officepushnotification（含复数 s 也能命中）
+            //   Local AI Manager for Microsoft 365    → 特征 aimgr（键 msix\aimgr_... 独有）
+            // 宿主侧不用裸 office：仅名字含 office 的无关模板库不能充当宿主（§19.2）。
+            new SatelliteHostRule("Office 附加产物",
+                new[] { "microsoft.office.actionsserver", "officepushnotification", "aimgr" },
+                new[] { "o365proplusretail", "microsoft 365" }),
+
+            // Visual Studio 家族：主程序是 VS 生成工具 2022（键含 37f690cd）或 VS Installer，
+            // 以下是随它回来的编辑器字体包；特征只写 vs_coreeditorfonts，不用裸的 vs。
+            // 宿主侧同样不放宽到裸 vs：名字里带 vs 的无关包不是宿主（§19.2 拿不准就不排）。
+            new SatelliteHostRule("Visual Studio 附加产物",
+                new[] { "vs_coreeditorfonts" },
+                new[] { "visual studio", "37f690cd" })
+        };
+
         /// <summary>标识符里这些段没有识别价值（.EXE 是渠道后缀、Universal 是发行形态），不进匹配集合。</summary>
         private static readonly string[] GenericIdSegments =
         {
@@ -812,17 +888,62 @@ namespace WingetManagerWpf.Services
         };
 
         /// <summary>
+        /// 别名 → 规范名，**只用于 Duplicate 判定**。
+        /// <para>
+        /// 微信的共享目标 MSIX 家族叫 <c>Weixin</c> / <c>weixinshare</c>，清单里叫
+        /// <c>WeChat</c> —— 拼音与英文没有任何共同 token，<see cref="NormalizeName"/>
+        /// 之后也命中不了。这里只收**逐条列明**的别名，不做拼音/模糊推断：否则读音相近的
+        /// 无关软件也可能被判成「清单已含」，那等于误杀（重装后漏装）。
+        /// key / value 都必须是 <see cref="NormalizeName"/> 之后的形式（汉字算字母，会保留）。
+        /// </para>
+        /// <para>
+        /// 夸克网盘同理：注册表显示名是中文「夸克网盘」，winget 清单里是
+        /// <c>Alibaba.QuarkCloudDrive</c>，两者没有任何共同 token。注意整标识符归一化后是
+        /// <c>alibabaquarkclouddrive</c>（点号被去掉、两段直接拼接），所以规范 key 取这个值；
+        /// 中文名与末段 <c>QuarkCloudDrive</c> 都显式映射到它，保证整标识符与显示名落到同一个 key。
+        /// </para>
+        /// </summary>
+        private static readonly Dictionary<string, string> NameAliases =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                { "weixin", "wechat" },
+                { "weixinshare", "wechat" },
+                { "wechat", "wechat" },
+                { "微信", "wechat" },
+                // 夸克网盘 = Alibaba.QuarkCloudDrive（显式条目，不做模糊推断）：
+                // NormalizeName("夸克网盘") = "夸克网盘" → "alibabaquarkclouddrive"；
+                // NormalizeName("Alibaba.QuarkCloudDrive") = "alibabaquarkclouddrive"（点号去掉），
+                // 两者归一后完全相同 → Matches 命中 → Duplicate（清单已含）。
+                { "夸克网盘", "alibabaquarkclouddrive" },
+                { "quarkclouddrive", "alibabaquarkclouddrive" }
+            };
+
+        private static string CanonicalName(string normalized)
+        {
+            if (string.IsNullOrEmpty(normalized))
+            {
+                return string.Empty;
+            }
+
+            string canonical;
+            return NameAliases.TryGetValue(normalized, out canonical) ? canonical : normalized;
+        }
+
+        /// <summary>
         /// 把非可重装包拆成「该列在页面上的」与「自动排除的（带原因）」。
-        /// <paramref name="allPackages"/> 传本次扫描的全部包：其中可重装的那些用来判定重复识别。
+        /// <paramref name="allPackages"/> 传本次扫描的全部包：其中可重装的那些用来判定重复识别，
+        /// 全部包（含不可重装的主程序）还提供「附加产物归主」的宿主验证。
         /// </summary>
         public static UninstallableSelection SplitUninstallable(IEnumerable<Package> packages, IEnumerable<Package> allPackages)
         {
             var selection = new UninstallableSelection();
             var known = new KnownNames();
+            var all = new List<Package>();
             if (allPackages != null)
             {
                 foreach (Package package in allPackages)
                 {
+                    all.Add(package);
                     known.Add(package);
                 }
             }
@@ -839,7 +960,7 @@ namespace WingetManagerWpf.Services
                     continue;
                 }
 
-                ExcludeReason reason = Classify(package, known);
+                ExcludeReason reason = Classify(package, known, all);
                 if (reason == ExcludeReason.None)
                 {
                     selection.Keep.Add(package);
@@ -854,7 +975,7 @@ namespace WingetManagerWpf.Services
             return selection;
         }
 
-        private static ExcludeReason Classify(Package package, KnownNames known)
+        private static ExcludeReason Classify(Package package, KnownNames known, IEnumerable<Package> allPackages)
         {
             string name = DisplayName(package);
 
@@ -879,21 +1000,118 @@ namespace WingetManagerWpf.Services
                 return ExcludeReason.Duplicate;
             }
 
+            // 放在 Duplicate 之后：已在可重装清单里的附加产物（LocalSend Helper 等）
+            // 仍报「清单已含」，不被新规则改写归类。
+            if (IsSatelliteOfHost(package, allPackages))
+            {
+                return ExcludeReason.Satellite;
+            }
+
             return ExcludeReason.None;
         }
 
         /// <summary>
-        /// msix 家族名就是「发布者 + 产品」：<c>microsoft.windowsnotepad</c>、
-        /// <c>microsoft.windowscalculator</c>、<c>microsoft.screensketch</c> 都是随系统走的；
-        /// <c>microsoft.winget.*</c> 是 App Installer 的源包。按前缀判，避免把本地化的
-        /// 显示名（「计算器」「记事本」）写成关键词 —— 那些名字随系统语言变。
+        /// 「附加产物归主」判定：包 X 命中某条规则的**精确特征**，且同批里存在**另一个**包 Y
+        /// 命中同一规则的主程序家族关键词（按包键区分，排除 X 自己）时才成立；Y 自身命中
+        /// 任一附加产物特征时也不能当宿主（禁止孤立组件互相当宿主）。
+        /// <para>
+        /// 宿主不存在就保守返回 false —— 孤立组件宁可多留一行，也不能误杀成「随主程序回来」，
+        /// 否则用户重装后会漏装。规则表见 <see cref="SatelliteHostRules"/>。
+        /// </para>
+        /// </summary>
+        private static bool IsSatelliteOfHost(Package package, IEnumerable<Package> allPackages)
+        {
+            if (package == null || allPackages == null)
+            {
+                return false;
+            }
+
+            string selfHay = PackageHaystack(package);
+            if (selfHay.Length == 0)
+            {
+                return false;
+            }
+
+            string selfKey = package.Key ?? string.Empty;
+            for (int r = 0; r < SatelliteHostRules.Length; r++)
+            {
+                SatelliteHostRule rule = SatelliteHostRules[r];
+                if (HitKeyword(selfHay, rule.SatelliteFeatures) == null)
+                {
+                    continue;
+                }
+
+                foreach (Package candidate in allPackages)
+                {
+                    if (candidate == null)
+                    {
+                        continue;
+                    }
+
+                    string candidateKey = candidate.Key ?? string.Empty;
+                    if (selfKey.Length > 0 && string.Equals(candidateKey, selfKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string candidateHay = PackageHaystack(candidate);
+                    // 附加产物不能给另一个附加产物当宿主：否则删掉真实主程序后，
+                    // 几个孤立组件会互相当宿主继续被藏掉（重装时漏装）。
+                    if (HasAnySatelliteFeature(candidateHay))
+                    {
+                        continue;
+                    }
+
+                    if (HitKeyword(candidateHay, rule.HostFeatures) != null)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>是否命中任一条规则的附加产物特征（用于禁止附加产物互相当宿主）。</summary>
+        private static bool HasAnySatelliteFeature(string haystack)
+        {
+            for (int r = 0; r < SatelliteHostRules.Length; r++)
+            {
+                if (HitKeyword(haystack, SatelliteHostRules[r].SatelliteFeatures) != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>附加产物判定的匹配面：显示名 + 包键（内部路径），统一小写。</summary>
+        private static string PackageHaystack(Package package)
+        {
+            if (package == null)
+            {
+                return string.Empty;
+            }
+
+            return (DisplayName(package) + " " + (package.Key ?? string.Empty)).ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// 家族前缀命中即判「系统自带」，具体前缀表见 <see cref="BuiltinMsixPrefixes"/>。
         /// </summary>
         private static bool IsBuiltinFamily(Package package)
         {
             string key = package.Key ?? string.Empty;
-            return key.StartsWith(@"msix\microsoft.windows", StringComparison.Ordinal)
-                || key.StartsWith(@"msix\microsoft.winget.", StringComparison.Ordinal)
-                || key.StartsWith(@"msix\microsoft.screensketch", StringComparison.Ordinal);
+            for (int i = 0; i < BuiltinMsixPrefixes.Length; i++)
+            {
+                if (key.StartsWith(BuiltinMsixPrefixes[i], StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static string HitKeyword(string name, string[] hints)
@@ -950,10 +1168,11 @@ namespace WingetManagerWpf.Services
         /// <summary>「运行库 9 · 系统自带 7」这种带计数的原因串（只列非零项）。</summary>
         public static string DescribeReasons(UninstallableSelection selection, bool withCounts)
         {
-            var parts = new List<string>(4);
+            var parts = new List<string>(5);
             ExcludeReason[] order =
             {
-                ExcludeReason.Dependency, ExcludeReason.Builtin, ExcludeReason.Driver, ExcludeReason.Duplicate
+                ExcludeReason.Dependency, ExcludeReason.Builtin, ExcludeReason.Driver,
+                ExcludeReason.Duplicate, ExcludeReason.Satellite
             };
             for (int i = 0; i < order.Length; i++)
             {
@@ -984,6 +1203,8 @@ namespace WingetManagerWpf.Services
                     return "驱动";
                 case ExcludeReason.Duplicate:
                     return "清单已含";
+                case ExcludeReason.Satellite:
+                    return "附属组件";
                 default:
                     return string.Empty;
             }
@@ -1025,6 +1246,11 @@ namespace WingetManagerWpf.Services
         /// 否则任何含 "Microsoft" 的名字都会被判成「清单已含」，把 Office、Visual Studio
         /// 这类真正要手装的软件全藏掉（这条在真实数据上验证过，是必须的分界）。
         /// </para>
+        /// <para>
+        /// 名字/标识符/各段与探针都先过 <see cref="CanonicalName"/> 别名归一：
+        /// 只认 <see cref="NameAliases"/> 里明列的条目（weixin → wechat 等），
+        /// 不按拼音猜测，保持与「厂商段弱匹配」同等的保守边界。
+        /// </para>
         /// </summary>
         private sealed class KnownNames
         {
@@ -1038,14 +1264,16 @@ namespace WingetManagerWpf.Services
                     return;
                 }
 
-                string name = NormalizeName(package.Name);
+                // 别名归一化只在 Duplicate 判定里生效：Weixin ↔ WeChat、夸克网盘 ↔
+                // Alibaba.QuarkCloudDrive 这类中英文别名先落到同一个规范名，再进强集合与探针。
+                string name = CanonicalName(NormalizeName(package.Name));
                 if (name.Length >= 4)
                 {
                     _strong.Add(name);
                 }
 
                 string id = package.PackageIdentifier ?? string.Empty;
-                string whole = NormalizeName(id);
+                string whole = CanonicalName(NormalizeName(id));
                 if (whole.Length >= 6)
                 {
                     _strong.Add(whole);
@@ -1054,7 +1282,7 @@ namespace WingetManagerWpf.Services
                 string[] segments = id.Split(new[] { '.', '-', '_', ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < segments.Length; i++)
                 {
-                    string segment = NormalizeName(segments[i]);
+                    string segment = CanonicalName(NormalizeName(segments[i]));
                     if (segment.Length < 4 || Array.IndexOf(GenericIdSegments, segment) >= 0)
                     {
                         continue;
@@ -1073,7 +1301,7 @@ namespace WingetManagerWpf.Services
 
             public bool Matches(string name)
             {
-                string probe = NormalizeName(name);
+                string probe = CanonicalName(NormalizeName(name));
                 if (probe.Length < 4)
                 {
                     return false;
@@ -1148,7 +1376,10 @@ namespace WingetManagerWpf.Services
         Driver = 3,
 
         /// <summary>winget 清单里已经有同一个软件，恢复脚本会装。</summary>
-        Duplicate = 4
+        Duplicate = 4,
+
+        /// <summary>随主程序一起回来的附加产物；主程序在清单里时就不必单列。</summary>
+        Satellite = 5
     }
 
     /// <summary>一条被排除的包 + 排除原因。</summary>

@@ -47,8 +47,7 @@ echo   清单: "{{JSON_NAME}}"（{{COUNT}} 个软件包）
 {{MS_TIP}}
 echo.
 echo   脚本会先做环境准备，再执行 winget import，请保持网络畅通。
-echo   环境准备：升级已装软件 / 安装 Windows App Runtime /
-echo   更新 winget 预览版。
+echo   环境准备两步：先升级 winget 自身，再升级整机已装软件。
 echo   源里已下架的包会被自动跳过，不影响其余安装。
 echo   升级阶段会跳过 {{DEFERRED_ID}}：
 echo   它一升级就可能中断代理，后面的导入会全部失败。
@@ -63,7 +62,15 @@ echo     winget pin remove --id {{DEFERRED_ID}} --exact
 echo.
 pause
 
-echo   === 环境准备 [1/3] 升级本机所有已安装软件 ===
+echo   === 环境准备 [1/2] 把 winget 升到最新稳定版 ===
+rem 单独升 winget 自己，不靠后面的批量升级顺手带：批量那步跑到 winget 自身会整体中止
+rem （winget-cli #4283），后面的软件就都升不了。先升完自身，批量升级才不会被它打断。
+rem 自升级时系统会要求 winget 退出，常返回 0x80073d02「包正在使用」——
+rem 界面显示失败其实已经装上了（winget-cli #3377）。所以这里只给提示，绝不中断。
+winget upgrade --id Microsoft.AppInstaller --exact --accept-package-agreements --accept-source-agreements
+if errorlevel 1 echo   [i] winget 自身未升级（或已升级但报「包正在使用」），可忽略，不影响后续导入。
+
+echo   === 环境准备 [2/2] 升级本机所有已安装软件 ===
 rem ---------------------------------------------------------------------------
 rem 排除单个包：winget upgrade 没有 --exclude（v1.30 仍没有），
 rem 唯一原生手段是「阻断性包钉」—— blocking pin 的包不会进入 --all 的升级候选。
@@ -124,22 +131,6 @@ if defined WP_TEMP_PIN (
 )
 
 :after_upgrade
-echo.
-echo   === 环境准备 [2/3] 安装 Windows App Runtime 1.8 ===
-rem 干净机器上源协议还没接受过，缺 --accept-*-agreements 会停在交互提示上（非交互环境直接失败）。
-winget install --id Microsoft.WindowsAppRuntime.1.8 --exact --source winget --accept-package-agreements --accept-source-agreements
-rem 已安装 / 网络受限 / 源协议被拒都返回非 0：只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
-if errorlevel 1 echo   [i] Windows App Runtime 1.8 未安装成功（可能已装好或网络受限），可忽略，不影响后续导入。
-echo.
-echo   === 环境准备 [3/3] 更新 winget 预览版（Add-AppxPackage） ===
-rem Add-AppxPackage 的 -Path 接受 http/https URI（部署栈自行下载并校验签名），
-rem 所以这里不需要先落盘。它失败不算致命：网络被拦、或本机已是同版本/更新版本，
-rem 都会返回非 0——只提示，不中断，否则会把后面本该成功的导入也一起掐掉。
-rem -Command 传入的字符串不受执行策略约束（ExecutionPolicy 只管 .ps1 文件），
-rem 所以不需要 -ExecutionPolicy Bypass——那个组合是杀软的高危特征，白加只会抬高误报率。
-rem -NonInteractive：万一哪天真弹出交互提示，立即失败返回，不会把这个窗口挂死。
-powershell -NoProfile -NonInteractive -Command "Add-AppxPackage -Path 'https://aka.ms/getwingetpreview' -ForceApplicationShutdown"
-if errorlevel 1 echo   [i] winget 预览版未更新（网络被拦 / 已是同版本或更新版本），可忽略，不影响后续导入。
 echo.
 echo   环境准备完成，开始导入清单（{{DEFERRED_ID}} 排在最后导入）。
 

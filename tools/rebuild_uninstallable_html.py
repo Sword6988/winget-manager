@@ -25,26 +25,69 @@ HTML = os.path.join(ROOT, "dist", "Export", "无法自动重装清单-apps.html"
 APPS = os.path.join(ROOT, "dist", "Export", "apps.json")
 SNAP = os.path.join(ROOT, "tools", "uninstallable-source.json")
 TMPL = os.path.join(ROOT, "WingetManagerWpf", "Templates", "uninstallable.html.tmpl")
+CS_SOURCE = os.path.join(ROOT, "WingetManagerWpf", "Services", "ExportProfiles.cs")
 
 # ── 与 C# 保持一致的规则表 ────────────────────────────────────────────────
 RUNTIME_HINTS = ["redistributable", "vcredist", "runtime", "framework package", ".net native",
-                 "handwriting", "directx", "运行库", "visual c++"]
+                 "handwriting", "directx", "运行库", "visual c++",
+                 # 火绒等安全软件的右键菜单扩展：宿主回来时自己跟着回来，无独立安装包。
+                 # 只按显示名匹配（PixPin 的包键含 pixpincontextmenu 但显示名是 PixPin，不命中）。
+                 # 有意不收中文「右键菜单」：右键菜单管理类工具是正常软件，收进来会误杀。
+                 "hrcontextmenu", "contextmenu"]
 BUILTIN_HINTS = ["microsoft edge", "game bar", "windows package manager", "winget source",
                  "windows 计算器", "windows 记事本", "windows 照片", "windows 画图",
                  "截图工具", "snipping tool", "screensketch"]
+# 随系统走的 msix 家族前缀：必须逐条列明产品，绝不能放宽到 msix\microsoft.
+# （Office / VS 也是 Microsoft 发布的，宽匹配会把真正要手装的软件一起藏掉。）
+BUILTIN_MSIX_PREFIXES = ("msix\\microsoft.windows", "msix\\microsoft.winget.",
+                         "msix\\microsoft.screensketch", "msix\\microsoft.webpimageextension")
 DRIVER_HINTS = ["driver", "驱动", "realtek", "nvidia", "radeon", "amd software", "amd install manager",
                 "amd chipset", "management engine", "chipset", "audio control",
                 "graphics command center", "graphics driver"]
 SATELLITE_HINTS = ["service", "服务", "helper", "辅助", "update", "更新", "maintenance"]
 GENERIC_SEGMENTS = {"universal", "stable", "exe", "cli", "app", "beta", "community",
                     "desktop", "client", "plus", "preview", "nightly"}
+# 显式别名表，只用于 Duplicate 判定，与 ExportProfiles.NameAliases 逐条一致：
+#   Weixin/weixinshare/微信 → WeChat；
+#   夸克网盘/QuarkCloudDrive → Alibaba.QuarkCloudDrive。
+# key/value 均为 norm() 之后的形式；不做拼音模糊猜测，避免误杀读音相近的无关软件。
+# 注意整标识符 norm("Alibaba.QuarkCloudDrive") == "alibabaquarkclouddrive"（点号去掉、
+# 两段直接拼接），规范 key 必须取这个值，否则显示名 probe 命中不了。
+NAME_ALIASES = {"weixin": "wechat", "weixinshare": "wechat", "wechat": "wechat", "微信": "wechat",
+                "夸克网盘": "alibabaquarkclouddrive", "quarkclouddrive": "alibabaquarkclouddrive"}
 
-REASON_ORDER = ["Dependency", "Builtin", "Driver", "Duplicate"]
-REASON_TEXT = {"Dependency": "运行库", "Builtin": "系统自带", "Driver": "驱动", "Duplicate": "清单已含"}
+# 「附加产物归主」规则表，与 ExportProfiles.SatelliteHostRules 逐条一致（两边都要同步，
+# main() 会程序化比对；条目顺序 / 特征顺序 / 关键词顺序都必须相同）。
+# 每条 = (规则名, 附加产物的精确特征, 主程序家族关键词)：
+#   Office 家族 → Microsoft 365 企业应用版（键含 o365proplusretail）：
+#     Microsoft.Office.ActionsServer     → microsoft.office.actionsserver
+#     OfficePushNotificationsUtility     → officepushnotification（复数 s 也能命中）
+#     Local AI Manager for Microsoft 365 → aimgr（键 msix\aimgr_... 独有）
+#   Visual Studio 家族 → VS 生成工具 2022（键含 37f690cd）/ VS Installer：
+#     vs_CoreEditorFonts                 → vs_coreeditorfonts
+# 附加产物特征绝不能用宽泛的 office / vs，否则主程序自己会被判成附加产物；
+# 宿主侧也不放裸 office / vs，仅名字含宽词的无关包不能充当宿主（§19.2 拿不准就不排）。
+SATELLITE_HOST_RULES = (
+    ("Office 附加产物",
+     ("microsoft.office.actionsserver", "officepushnotification", "aimgr"),
+     ("o365proplusretail", "microsoft 365")),
+    ("Visual Studio 附加产物",
+     ("vs_coreeditorfonts",),
+     ("visual studio", "37f690cd")),
+)
+
+REASON_ORDER = ["Dependency", "Builtin", "Driver", "Duplicate", "Satellite"]
+REASON_TEXT = {"Dependency": "运行库", "Builtin": "系统自带", "Driver": "驱动",
+               "Duplicate": "清单已含", "Satellite": "附属组件"}
 
 
 def norm(text):
     return "".join(ch.lower() for ch in (text or "") if ch.isalnum())
+
+
+def canonical(normalized):
+    """别名归一（只认显式条目；汉字算字母，norm 后保留）。"""
+    return NAME_ALIASES.get(normalized, normalized) if normalized else ""
 
 
 def hit(name, hints):
@@ -52,31 +95,51 @@ def hit(name, hints):
     return next((w for w in hints if w in low), None)
 
 
+def cs_satellite_rules():
+    """从 C# 源码抽 SatelliteHostRules，与上面的 Python 表做程序化比对。
+
+    注释里不用 ASCII 双引号，所以按字符串字面量抽取不会把注释混进来。
+    解析失败 / 表不一致时 main() 直接退出，避免「两边规则悄悄漂移」。
+    """
+    text = open(CS_SOURCE, encoding="utf-8").read()
+    block = re.search(r"SatelliteHostRules\s*=\s*\{(?P<body>.*?)\n\s*\};", text, re.S)
+    if not block:
+        return None
+    rule_re = re.compile(
+        r'new SatelliteHostRule\(\s*"([^"]+)"\s*,\s*new\[\]\s*\{(?P<sat>.*?)\}\s*,\s*'
+        r'new\[\]\s*\{(?P<host>.*?)\}\s*\)', re.S)
+
+    def literals(section):
+        return tuple(re.findall(r'"([^"]+)"', section))
+
+    return tuple((m.group(1), literals(m.group("sat")), literals(m.group("host")))
+                 for m in rule_re.finditer(block.group("body")))
+
+
 def is_builtin_family(key):
     k = (key or "").lower()
-    return k.startswith("msix\\microsoft.windows") or k.startswith("msix\\microsoft.winget.") \
-        or k.startswith("msix\\microsoft.screensketch")
+    return any(k.startswith(prefix) for prefix in BUILTIN_MSIX_PREFIXES)
 
 
 class Known(object):
     def __init__(self, packages):
         self.strong, self.vendors = set(), set()
         for p in packages:
-            name = norm(p.get("Name"))
+            name = canonical(norm(p.get("Name")))
             if len(name) >= 4:
                 self.strong.add(name)
             pid = p.get("PackageIdentifier") or ""
-            whole = norm(pid)
+            whole = canonical(norm(pid))
             if len(whole) >= 6:
                 self.strong.add(whole)
             for i, seg in enumerate(re.split(r"[.\-_\s]+", pid)):
-                s = norm(seg)
+                s = canonical(norm(seg))
                 if len(s) < 4 or s in GENERIC_SEGMENTS:
                     continue
                 (self.vendors if i == 0 else self.strong).add(s)
 
     def matches(self, name):
-        probe = norm(name)
+        probe = canonical(norm(name))
         if len(probe) < 4:
             return None
         for k in self.strong:
@@ -91,7 +154,44 @@ class Known(object):
         return None
 
 
-def classify(item, known):
+def item_haystack(item):
+    """附加产物判定的匹配面：显示名 + 包键（内部路径），与 C# PackageHaystack 对应。"""
+    key = item.get("key") or item.get("PackageIdentifier") or ""
+    return ((item.get("name") or "") + " " + key).lower()
+
+
+def has_any_satellite_feature(hay):
+    """是否命中任一条规则的附加产物特征（禁止附加产物互相当宿主）。"""
+    return any(w in hay for _label, sats, _hosts in SATELLITE_HOST_RULES for w in sats)
+
+
+def is_satellite_of_host(item, all_items):
+    """精确特征命中 + 同批存在另一个命中家族关键词的包；宿主不在时保守保留。
+
+    候选自身若命中任一附加产物特征就跳过，避免删掉真实主程序后几个孤立组件互相当宿主。
+    """
+    hay = item_haystack(item)
+    if not hay:
+        return False
+    key = (item.get("key") or item.get("PackageIdentifier") or "").lower()
+    for _label, sats, hosts in SATELLITE_HOST_RULES:
+        if not any(w in hay for w in sats):
+            continue
+        for other in (all_items or []):
+            if other is item:
+                continue
+            other_key = (other.get("key") or other.get("PackageIdentifier") or "").lower()
+            if key and other_key == key:
+                continue  # 同一个包（键相同）不算宿主
+            other_hay = item_haystack(other)
+            if has_any_satellite_feature(other_hay):
+                continue  # 附加产物不能给另一个附加产物当宿主
+            if any(w in other_hay for w in hosts):
+                return True
+    return False
+
+
+def classify(item, known, all_items):
     name = item["name"]
     if item.get("dependency") or hit(name, RUNTIME_HINTS):
         return "Dependency"
@@ -101,6 +201,9 @@ def classify(item, known):
         return "Driver"
     if known and known.matches(name):
         return "Duplicate"
+    # Duplicate 之后：已在清单里的附加产物仍报「清单已含」，不被新规则改写归类
+    if is_satellite_of_host(item, all_items):
+        return "Satellite"
     return None
 
 
@@ -210,13 +313,16 @@ def display_width(s):
 
 def main():
     check_only = "--check" in sys.argv
+    if cs_satellite_rules() != SATELLITE_HOST_RULES:
+        raise SystemExit("C#/Python SatelliteHostRules 规则表不一致：请同步 "
+                         "ExportProfiles.cs 与 rebuild_uninstallable_html.py")
     items = load_items()
     data = json.load(open(APPS, encoding="utf-8"))
     known = Known([p for s in data["Sources"] for p in (s.get("Packages") or [])])
 
     keep, hidden = [], []
     for it in items:
-        reason = classify(it, known)
+        reason = classify(it, known, items)
         (hidden if reason else keep).append((it, reason) if reason else it)
 
     keep.sort(key=lambda i: (i["name"].lower(), i["key"].lower()))
