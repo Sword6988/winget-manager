@@ -97,7 +97,7 @@
 
                 <!-- ══════════ 2. 成功页 ══════════ -->
                 <StackPanel x:Name="SuccessPage"
-                            Margin="28,10,28,22"
+                            Margin="28,10,28,28"
                             Visibility="Collapsed">
 
                     <!-- ✓ 用 Path 画：字体符号在缺字体的机器上会变成豆腐块 -->

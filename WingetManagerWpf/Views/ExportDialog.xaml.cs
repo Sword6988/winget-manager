@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WingetManagerWpf.Controls;
 using WingetManagerWpf.Core;
 using WingetManagerWpf.Models;
@@ -410,8 +411,23 @@ namespace WingetManagerWpf.Views
             BuildWarningRows(result.Warnings);
 
             // 成功页通常比表单页高（多出徽章 + 文件清单 + 双提示）：
-            // 不重算高度会把底部的「关闭」按钮裁掉，用户就没法收尾了
+            // 不重算高度会把底部的「打开文件夹」「关闭」按钮裁掉，用户就没法收尾了。
+            //
+            // 上面的 Visibility / Text / 动态行都是同步改的，WPF 这轮布局还没跑：
+            // 直接量会拿到表单页的旧 DesiredSize。先强制布局跑完，再量高。
+            SuccessPage.UpdateLayout();
             DialogSizer.FitToContent(this, Chrome.Card);
+
+            // 兜底一拍：TextBlock 的 TextWrapping 换行、GradientText 的 FormattedText
+            // 在部分 DPI / 字体回退场景下要到下一个 Dispatcher 帧才算最终行高。
+            // 延到 Loaded 优先级再收一次；若高度已准，FitToContent 不会再改，没有抖动。
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (IsLoaded)
+                {
+                    DialogSizer.FitToContent(this, Chrome.Card);
+                }
+            }), DispatcherPriority.Loaded);
         }
 
         /// <summary>

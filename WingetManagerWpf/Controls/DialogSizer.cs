@@ -44,6 +44,12 @@ namespace WingetManagerWpf.Controls
                     width = window.ActualWidth > 0 ? window.ActualWidth : 560;
                 }
 
+                // 动态内容（切页、Visibility、动态加行、改 TextWrapping 的 Text）改完后，
+                // WPF 的布局标记可能仍是「已测量」：此时直接 Measure 会复用上一页/上一帧的
+                // DesiredSize —— 导出成功页就会被量成表单页的高度，底部两行被裁掉。
+                // 显式作废一次测量缓存，保证下面的 Measure 一定重跑布局。
+                root.InvalidateMeasure();
+
                 // Margin 会算进 DesiredSize，所以这里量出来的就是整窗高度
                 root.Measure(new Size(width, double.PositiveInfinity));
                 double height = Math.Ceiling(root.DesiredSize.Height);
@@ -58,7 +64,9 @@ namespace WingetManagerWpf.Controls
                 }
 
                 // 高度改完必须让布局跑一轮，否则 ActualHeight 还是旧值，居中会算偏
+                // （UpdateLayout 走的是 Dispatcher 布局队列，window 与 root 一并刷新）
                 root.UpdateLayout();
+                window.UpdateLayout();
             }
             catch (Exception)
             {
