@@ -48,7 +48,7 @@ namespace WingetManagerWpf.Views.Pages
             }
             else if (hasSelection)
             {
-                ExportStateText.Text = "可以导出了：点右侧按钮选择保存位置，导出后会自动打开所在文件夹（可取消）。";
+                ExportStateText.Text = "可以导出了：点「立即导出…」选择保存位置；或回软件清单，勾选后点浮条上的「导出配置」就地导出。";
             }
             else
             {

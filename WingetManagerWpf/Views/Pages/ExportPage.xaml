@@ -22,9 +22,9 @@
                        TextWrapping="Wrap"
                        FontSize="{StaticResource FontSize.Body}"
                        Foreground="{StaticResource Brush.Muted}"
-                       Text="把勾选结果导出成可长期保存的重装配置。三个产物写在同一目录，缺一个就不算成功。" />
+                       Text="把勾选结果导出成可长期保存的重装配置。三个产物写在同一目录，缺一个就不算成功。想就地导出时，直接回软件清单，勾选后点浮条上的「导出配置」；这里用来看清导到哪、会生成什么。" />
 
-            <!-- 当前可导出量 + 主按钮 -->
+            <!-- 当前可导出量 + 次级操作按钮（就地导出的主入口在软件清单浮条） -->
             <Border Margin="0,14,0,0"
                     Padding="16,14"
                     Background="{StaticResource Brush.Card}"
@@ -63,11 +63,12 @@
                                 Content="去勾选"
                                 Style="{StaticResource Button.Outline}"
                                 Click="OnGoSelectClick" />
+                        <!-- 次级按钮：就地导出的主入口在软件清单的浮条上，这里只作补充，不再用品牌主色抢主位 -->
                         <Button x:Name="ExportButton"
                                 Margin="8,0,0,0"
                                 Padding="16,0"
                                 Content="立即导出…"
-                                Style="{StaticResource Button.Primary}"
+                                Style="{StaticResource Button.Outline}"
                                 Click="OnExportClick" />
                     </StackPanel>
                 </Grid>
