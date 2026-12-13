@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    UI 布局自测工程（传统 csproj、net48、零 NuGet）。
+
+    存在的理由：SelfTest 刻意不碰 System.Windows（见 tests/SelfTest/SelfTest.csproj 注释），
+    于是「导出对话框切页后量到旧高度、底部按钮被裁」这类纯布局 bug 只能靠人眼。
+    这份工程用 STA 线程凭空搭出与对话框同构的窗口树，直接调被测的
+    Controls/DialogSizer.cs，断言「窗口高度 ⊇ 内容高度」—— 与 XAML 无关，不需要
+    加载 Theme/*.xaml，也不显示任何窗口（离屏 Measure）。
+
+    边界（别指望它替代人工冒烟）：
+    1. 不加载任何 XAML/BAML，测的是**尺寸收敛算法**，不测实际长相；
+    2. 完整点击流（扫描→勾选→导出→恢复脚本）需要真机数据与真实 winget，永远留在人工冒烟；
+    3. 不引用主工程编译产物，源码级链接单个文件，主工程怎么改都不会让这份工程失联。
+-->
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{4C1D7E92-6B35-4A08-9F27-D3E5B8C6A104}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>WingetManagerWpf.UiTest</RootNamespace>
+    <AssemblyName>UiTest</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>7.3</LangVersion>
+    <FileAlignment>512</FileAlignment>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <Deterministic>true</Deterministic>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 只要 WPF 的布局/窗口三件套，不引 System.Windows.Controls 的 XAML 编译链 -->
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Xaml" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 被测代码：对话框尺寸收敛工具（System.Windows 依赖只有 Window/FrameworkElement/SystemParameters） -->
+    <Compile Include="..\..\WingetManagerWpf\Controls\DialogSizer.cs">
+      <Link>Src\Controls\DialogSizer.cs</Link>
+    </Compile>
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

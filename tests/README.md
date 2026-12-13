@@ -183,3 +183,31 @@ python ..\..\tools\bat_prompt_matrix.py
 2. T31 用反射注入 `_packages`（私有字段）；若后续重构改字段名，该用例会失败——
    这是「防止行为悄悄变化」的哨兵，属预期。
 3. GBK 解码用例（T07/T16/T17）依赖机器装有代码页 936（中文 Windows 必有）。
+
+---
+
+# UI 布局自测（tests/UiTest）
+
+SelfTest 刻意不引用 `System.Windows`，所以「对话框切页后量到旧高度、底部按钮被裁」
+这类纯布局 bug 只能靠人眼看——2026-12 连续两次出现。`tests/UiTest` 补上这一层：
+STA 线程里凭空搭出与导出对话框**同构**的窗口树（560 宽、根 `Border` 带 18px 阴影留边、
+矮表单页与高成功页交替显示、含折行文本），直接调被测的 `Controls/DialogSizer.cs`，
+断言尺寸收敛，**不加载任何 XAML / 主题资源 / BAML**，也不显示窗口（离屏 `Measure`）。
+
+```bat
+tests\UiTest\run.bat
+```
+
+14 项断言（6 个用例）：
+
+| 用例 | 锁住什么 |
+|---|---|
+| U1 | 切页后按新页量高：窗口高度必须覆盖成功页内容（**去掉 `InvalidateMeasure` 时这条会量到旧的 188**，就是页面被裁的那个 bug） |
+| U2 | 内容变矮时窗口跟着收缩，不留下一条空白 |
+| U3 | 连续收敛 5 次高度完全一致（没有越量越高的累积误差） |
+| U4 | 空内容走 `DialogSizer.MinHeight` 兜底，不缩成一条线 |
+| U5 | 无 Owner 时居中直接跳过，不抛异常 |
+| U6 | `DispatcherPriority.Loaded` 那一拍再量不改高度、回调仍在 UI 线程（锁导出对话框的防抖兜底） |
+
+**不覆盖**：实际长相、真实 DPI 缩放、完整点击流（扫描 → 勾选 → 导出 → 恢复脚本）。
+那些仍走 `tools/qa_verify.py` 静态检查 + `docs/QA-REPORT.md` §6 的人工冒烟。
