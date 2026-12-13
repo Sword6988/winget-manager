@@ -1,11 +1,13 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using WingetManagerWpf.Controls;
+using WingetManagerWpf.Core;
 
 namespace WingetManagerWpf.UiTest
 {
@@ -41,6 +43,7 @@ namespace WingetManagerWpf.UiTest
             RunCase("U4 内容为空时用 MinHeight 兜底", CaseMinHeightFloor);
             RunCase("U5 无 Owner 时居中不抛、高度照样收敛", CaseNullOwnerIsSafe);
             RunCase("U6 Loaded 优先级那一拍再量不改高度，且回调在 UI 线程", () => CaseLoadedFrameRefit(mainThread));
+            RunCase("U7 导出路径判据要求文件真实存在（2.19.0 的陈旧路径回归）", CaseExportPathPolicy);
 
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
@@ -293,6 +296,39 @@ namespace WingetManagerWpf.UiTest
         }
 
         // ══════════════════════════ 断言 ══════════════════════════
+
+        /// <summary>
+        /// 回归：2.19.0 把「上次导出路径」的判据写成「所在目录存在即可」，于是更早版本
+        /// 遗留在 settings.json 里的 <c>D:\apps.json</c> 被当成有效记忆，升级后首跑把三产物
+        /// 写进了 D 盘根目录。判据收紧为「文件也存在」，本用例锁住这条边界。
+        /// </summary>
+        private static void CaseExportPathPolicy()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "wm-u7-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+
+            try
+            {
+                string existing = Path.Combine(dir, "apps.json");
+                File.WriteAllText(existing, "{}");
+
+                True(ExportPathPolicy.IsUsable(existing),
+                     "文件与目录都在 → 可用（上次导出过的路径照常记住）");
+
+                True(!ExportPathPolicy.IsUsable(Path.Combine(dir, "stale.json")),
+                     "目录在但文件不在 → 不可用（正是 D 盘根目录那种陈旧值）");
+
+                True(!ExportPathPolicy.IsUsable(Path.Combine(dir, "no-such-dir", "apps.json")),
+                     "目录都不在 → 不可用");
+
+                True(!ExportPathPolicy.IsUsable(null) && !ExportPathPolicy.IsUsable(string.Empty),
+                     "空值与 null → 不可用（首次运行没有记忆）");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch (Exception) { }
+            }
+        }
 
         private static void RunCase(string title, Action body)
         {

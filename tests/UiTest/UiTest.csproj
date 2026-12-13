@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
     UI 布局自测工程（传统 csproj、net48、零 NuGet）。
 
@@ -54,6 +54,10 @@
     <!-- 被测代码：对话框尺寸收敛工具（System.Windows 依赖只有 Window/FrameworkElement/SystemParameters） -->
     <Compile Include="..\..\WingetManagerWpf\Controls\DialogSizer.cs">
       <Link>Src\Controls\DialogSizer.cs</Link>
+    </Compile>
+    <!-- 被测代码：导出路径可用性判据（纯文件系统逻辑，不碰 WPF，故可源码链接） -->
+    <Compile Include="..\..\WingetManagerWpf\Core\ExportPathPolicy.cs">
+      <Link>Src\Core\ExportPathPolicy.cs</Link>
     </Compile>
     <Compile Include="Program.cs" />
   </ItemGroup>

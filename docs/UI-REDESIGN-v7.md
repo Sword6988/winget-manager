@@ -659,7 +659,7 @@ msix 家族前缀必须逐条列明产品，绝不放宽成 `msix\microsoft.` �
 | 产物结构校验 | 重建后核对：5 条正文（DeepSeek / Microsoft 365 / VS Installer / VS 生成工具 2022 / 雷电模拟器14）、38 条折叠、4 项各标「附属组件」且不在正文、无残留占位符、UTF-8 无 BOM / CRLF / 裸 LF 0（原 56 项基线工具本轮未重跑） |
 | 产物 | 18220 B / 254 行 / UTF-8 无 BOM / CRLF / 裸 LF 0 |
 | SelfTest | T18 改分节标题、T18b 改成「运行库被排除」语义（正文在前、折叠块在后）、T65（四类各命中 + 厂商段不误判 + 无清单时不猜重复）、T66（三处漏判各一条结构化原因断言 + 计数 + 全隐藏时空模板 `HIDDEN_NOTE` 整句锚定 + PixPin 误杀边界锁）、T67（夸克网盘别名归一的 4 条结构化断言，含清单无该包时的反向边界锁）、新增 **T68**（4 项 `Reason=Satellite` + 5 主程序 `Keep` + 六类误杀边界，共 22 条）；总数预期 **743**（70 用例；其后「标题栏去掉 ⓘ」再减 1 条 Info 字形断言 → 742），**待复跑（先 `build-exe.bat` 重编 `dist\WingetManager.exe`，再 `tests\SelfTest\verify-once.bat`）** |
-| SelfTest（终审三条修复后） | 新增 **T55b**（`ExportCoordinator` 失败的那一个也回滚，回不动如实报 `RollbackFailed`，7 条）、**T69**（C# ↔ Python 两套排除规则表逐条一致，35 条）与 **T70**（导出初始路径真的读回 `settings.ExportPath`，8 条）；**实跑 792/792 PASS**（73 用例，2026-12-13） |
+| SelfTest（终审三条修复后） | 新增 **T55b**（`ExportCoordinator` 失败的那一个也回滚，回不动如实报 `RollbackFailed`，7 条）、**T69**（C# ↔ Python 两套排除规则表逐条一致，35 条）与 **T70**（导出初始路径真的读回 `settings.ExportPath`，8 条）；**实跑 794/794 PASS**（73 用例；T70 于 2.19.1 增至 10 条，锁住「读取侧必须校验文件存在」，2026-12-13） |
 
 `tools/rebuild_uninstallable_html.py` 是为「不动系统就能看效果」准备的离线重建工具：
 数据来自 `tools/uninstallable-source.json`（上次导出的一次快照）+ `apps.json` 的包 ID，

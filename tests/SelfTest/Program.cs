@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
@@ -147,7 +147,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T70 导出初始路径真的读回「上次导出路径」（PRD P0-F.2，终审缺口）",
                 CaseExportPathRemembered);
 
-            // 当前基线：73 个用例 / 792 条断言。T66 内含 contextmenu「只按显示名、
+            // 当前基线：73 个用例 / 794 条断言。T66 内含 contextmenu「只按显示名、
             // 不按包键匹配」的误杀边界锁（PixPin → Keep/None）；T67 锁夸克网盘中英文别名
             // 与「清单无该包时不猜重复」的反向边界；T68 锁四条 Satellite 原因、五个主程序
             // 仍在正文，以及「主程序/独立工具/宿主缺失/孤立组件互相当宿主/裸宽词无关包」
@@ -3125,6 +3125,13 @@ namespace WingetManagerWpf.SelfTest
                  "页面快照的导出路径也走记忆路径");
             True(main.IndexOf("_exportPathCache = null;", StringComparison.Ordinal) >= 0,
                  "导出成功后清缓存（否则界面停在旧路径）");
+            True(main.IndexOf("ExportPathPolicy.IsUsable(remembered)", StringComparison.Ordinal) >= 0,
+                 "判据入口指向 ExportPathPolicy（唯一来源，可被 UiTest 按源码链接做行为断言）");
+
+            string policy = File.ReadAllText(Path.Combine(root,
+                "WingetManagerWpf", "Core", "ExportPathPolicy.cs"), Encoding.UTF8);
+            True(policy.IndexOf("File.Exists(full)", StringComparison.Ordinal) >= 0,
+                 "读取侧要求「那个文件确实还在」（挡住旧版本遗留的陈旧路径）");
 
             string dialog = File.ReadAllText(Path.Combine(root,
                 "WingetManagerWpf", "Views", "ExportDialog.xaml.cs"), Encoding.UTF8);

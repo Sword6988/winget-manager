@@ -1,4 +1,4 @@
-# QA 自测工程（SelfTest）
+﻿# QA 自测工程（SelfTest）
 
 针对 `WingetManagerWpf` 的**逻辑层自测**：把被测工程的 `Core/`、`Models/`、`Services/`、
 `ViewModels/`（外加 `Views/ListPresenter.cs`，它刻意不引用 WPF 类型）以 `<Compile Link>`
@@ -78,7 +78,7 @@ build-and-run.bat
 > `SATELLITE_HOST_RULES` 仍由脚本自己的 `cs_satellite_rules()` 比对，未在 C# 侧重实现）
 > 与 **T70**（8 条静态哨兵：导出初始路径必须真的读回 `settings.ExportPath`，且只有清单确实落盘
 > 才写回、导出成功后清缓存 —— 修掉「写了从不读」的断链，PRD P0-F.2）。
-> 断言数 742 → **792**（73 个用例），`dotnet build -t:Rebuild` 后实跑 **792/792 PASS**、退出码 0。
+> 断言数 742 → **794**（73 个用例），`dotnet build -t:Rebuild` 后实跑 **794/794 PASS**、退出码 0。
 >
 > **历史**：2026-12-12 傍晚 678 项（set /p 提示补审后）；2026-12-12 早间 673 项（审计 #6–#10 后）；
 > 2026-11-15 全面审计后 445 项（离线工具链）。
@@ -193,12 +193,14 @@ SelfTest 刻意不引用 `System.Windows`，所以「对话框切页后量到旧
 STA 线程里凭空搭出与导出对话框**同构**的窗口树（560 宽、根 `Border` 带 18px 阴影留边、
 矮表单页与高成功页交替显示、含折行文本），直接调被测的 `Controls/DialogSizer.cs`，
 断言尺寸收敛，**不加载任何 XAML / 主题资源 / BAML**，也不显示窗口（离屏 `Measure`）。
+U7 起这里还挂了一个纯逻辑用例：`Core/ExportPathPolicy.cs` 不碰 WPF，按源码链接进来
+做**行为**断言——源码字符串里能 grep 到 `File.Exists` 并不代表判据用对了，这类语义缺口只能靠行为断言。
 
 ```bat
 tests\UiTest\run.bat
 ```
 
-14 项断言（6 个用例）：
+18 项断言（7 个用例）：
 
 | 用例 | 锁住什么 |
 |---|---|
@@ -208,6 +210,7 @@ tests\UiTest\run.bat
 | U4 | 空内容走 `DialogSizer.MinHeight` 兜底，不缩成一条线 |
 | U5 | 无 Owner 时居中直接跳过，不抛异常 |
 | U6 | `DispatcherPriority.Loaded` 那一拍再量不改高度、回调仍在 UI 线程（锁导出对话框的防抖兜底） |
+| U7 | 导出路径判据要求**文件真实存在**（只判目录会让旧版本遗留的 `D:\apps.json` 复活，2.19.0 因此把三产物写进了 D 盘根目录；改回只判目录时这条会红） |
 
 **不覆盖**：实际长相、真实 DPI 缩放、完整点击流（扫描 → 勾选 → 导出 → 恢复脚本）。
 那些仍走 `tools/qa_verify.py` 静态检查 + `docs/QA-REPORT.md` §6 的人工冒烟。

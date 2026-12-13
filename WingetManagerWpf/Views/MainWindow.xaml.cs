@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -1885,7 +1885,7 @@ namespace WingetManagerWpf.Views
         private string ResolveExportInitialPath()
         {
             string remembered = _settings != null ? _settings.ExportPath : null;
-            if (IsUsableExportPath(remembered))
+            if (ExportPathPolicy.IsUsable(remembered))
             {
                 return remembered;
             }
@@ -1898,27 +1898,6 @@ namespace WingetManagerWpf.Views
             {
                 // 导出目录建不出来不该拦住页面渲染：退化成「未指定」
                 return string.Empty;
-            }
-        }
-
-        /// <summary>「上次导出路径」是否还能用：能解析成绝对路径，且所在目录仍然存在。</summary>
-        private static bool IsUsableExportPath(string path)
-        {
-            if (string.IsNullOrEmpty(path))
-            {
-                return false;
-            }
-
-            try
-            {
-                string full = Path.GetFullPath(path);
-                string dir = Path.GetDirectoryName(full);
-                return !string.IsNullOrEmpty(dir) && Directory.Exists(dir);
-            }
-            catch (Exception)
-            {
-                // 含非法字符 / 路径过长 / 盘符已不存在：一律按不可用处理
-                return false;
             }
         }
 

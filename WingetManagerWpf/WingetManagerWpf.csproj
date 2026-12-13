@@ -157,6 +157,7 @@
     <Compile Include="Core\AppVersion.cs" />
     <Compile Include="Core\AtomicFile.cs" />
     <Compile Include="Core\EncodedText.cs" />
+    <Compile Include="Core\ExportPathPolicy.cs" />
     <Compile Include="Core\Json\JsonReader.cs" />
     <Compile Include="Core\Json\JsonValue.cs" />
     <Compile Include="Core\Json\JsonWriter.cs" />
