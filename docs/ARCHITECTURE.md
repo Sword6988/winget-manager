@@ -50,12 +50,21 @@
 | 46px 固定行高 | 容器高度由 `Measure` 决定，仍需 `ItemContainerStyle` 固定 | `Height=46` 常量即定 |
 | 数据量 | 数百行（原版实测 ~100 条唯一 ID，重建 ~119ms） | 同量级，一次性构建 100~300 行 WPF 控件在 100~200ms 内，可接受 |
 
-**结论**：非虚拟化，配合两条性能纪律 ——
+**结论**：非虚拟化，配合四条性能纪律 ——
 ① 构建/重建时 `ItemsControl.BeginInit/EndInit` 包裹，结束后一次性 `InvalidateMeasure`；
 ② **只改计数不重建**：勾选/全选/反选/胶囊计数变化走 `UpdateCounts()`，仅当「可见集合」变化时才 `RebuildList()`（原版同策略：`_update_all_counts` vs `_rebuild_list`）；
-③ **给「要不要虚拟化」留数据**：`RebuildList` 全程 `Stopwatch` 计时，只在 ≥30ms 时写一行
-`列表重建 N ms / M 行`（`Strings.LogListRebuild`）。日志里没有这行 = 该次重建在阈值内，
-所以 S3 是否启动由 `app.log` 决定，不靠「感觉有点卡」拍板。
+③ **行控件按包键池化**（`_rowPool`）：`new PackageRowControl()` 的 BAML 膨胀是重建的成本大头，
+复用实例、每轮只重刷 `RowModel` / 高亮 / 窄窗态即可。事件处理器读 `self.RowModel` 而不是
+捕获具体的包 —— 复用后同一实例会先后承载不同的包，捕获旧包就是「点这行、勾那行」；
+④ **折叠组懒实例化**（`_pendingRows`）：折叠着不建行，展开那一刻才填。三条展开路径
+（重建 / 点分组头 / ViewModel 回灌）统一走 `ApplySectionExpanded`，否则会出现「展开了但一行没有」；
+⑤ **给「要不要虚拟化」留数据**：`RebuildList` 全程 `Stopwatch` 计时，只在 ≥30ms 时写一行
+`列表重建 N ms / M 行`（`Strings.LogListRebuild`）。是否启动虚拟化由 `app.log` 决定，不靠感觉拍板。
+
+**2026-12-13 真机实测（110 行，便携版，`dist/Data/logs/app.log`）**：重建 93–120ms，
+插桩分三段后是「实例化 69–73ms（约七成）+ 渲染绑定 14–21ms + 挂树 3ms」——此前的
+「95 行不是瓶颈」判断被数据推翻。按 ③④ 改完后，同一台机器同一份数据：**42–44ms**；
+冷启动首次重建仍是 124ms（池是空的，这一发躲不掉）。虚拟化因此继续延后。
 
 ### 1.3 自绘 vs 模板：取舍原则
 

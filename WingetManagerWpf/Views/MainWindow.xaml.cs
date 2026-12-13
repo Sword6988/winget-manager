@@ -60,6 +60,38 @@ namespace WingetManagerWpf.Views
 
         private readonly List<PackageRowControl> _flatRows = new List<PackageRowControl>();
 
+        /// <summary>
+        /// 行控件池：按包键复用，重建时不再重新膨胀 BAML。
+        /// <para>
+        /// 依据是 2026-12-13 真机插桩（110 行重建 96–123ms 分三段计时）：<c>new PackageRowControl()</c>
+        /// 的 BAML 膨胀占 69–73ms（约七成），渲染绑定 14–21ms，挂树只有 3ms。
+        /// 所以只复用实例、每轮重刷 RowModel，就能把七成成本砍掉；没必要为此上虚拟化。
+        /// </para>
+        /// </summary>
+        private readonly Dictionary<string, PackageRowControl> _rowPool =
+            new Dictionary<string, PackageRowControl>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 池容量上限，超出后按入池先后淘汰。留着多余实例是为了「清空搜索」这类
+        /// 「上一轮被过滤掉、这一轮又要用」的场景能命中；代价是每个控件常驻内存。
+        /// 640 覆盖到 600 个包的量级，再大宁可重建（内存换不来这点时间）。
+        /// </summary>
+        private const int RowPoolCapacity = 640;
+
+        /// <summary>入池顺序（淘汰用）。</summary>
+        private readonly Queue<string> _rowPoolAge = new Queue<string>();
+
+        /// <summary>
+        /// 折叠组还没实例化的行模型：折叠着不建行，展开时才填（见 <see cref="ApplySectionExpanded"/>）。
+        /// 分组默认全展开，但「运行库 / winget 不支持」常被折起来，那几十行灰显行
+        /// 跟着每次搜索重建一起膨胀纯属浪费。
+        /// </summary>
+        private readonly Dictionary<string, IList<PackageRowModel>> _pendingRows =
+            new Dictionary<string, IList<PackageRowModel>>(StringComparer.Ordinal);
+
+        /// <summary>最近一次重建用的搜索关键词：懒填充行时要拿它重画高亮。</summary>
+        private string[] _lastKeywords = new string[0];
+
         private readonly Dictionary<string, GroupSectionControl> _sectionByTitle =
             new Dictionary<string, GroupSectionControl>(StringComparer.Ordinal);
 
@@ -683,7 +715,7 @@ namespace WingetManagerWpf.Views
                 CountGroupSelection(title, out int selected, out int selectable);
                 control.Header.Bind(title, selected, selectable, _vm.IsGroupExpanded(title),
                                     !string.Equals(title, Groups.Unsupported, StringComparison.Ordinal));
-                control.SetExpanded(_vm.IsGroupExpanded(title));
+                ApplySectionExpanded(control, _vm.IsGroupExpanded(title));
             }
         }
 
@@ -878,13 +910,19 @@ namespace WingetManagerWpf.Views
             IList<GroupRowModels> groups = _presenter.BuildRowModels(
                 _vm.Packages, _vm.BuildVisibilityQuery(), _vm.BuildExpandedMap());
 
-            SectionsHost.Children.Clear();
+            // 池里的实例先摘下来：分组块每轮都新建（只有 3~5 个，代价可忽略），
+            // 但一个控件不能同时挂在两个父容器上。
+            DetachPooledRows();
+
             _rowByKey.Clear();
             _flatRows.Clear();
             _sectionByTitle.Clear();
             _sectionOrder.Clear();
             _sectionTops.Clear();
             _sectionTitles.Clear();
+            _pendingRows.Clear();
+            SectionsHost.Children.Clear();
+            _lastKeywords = keywords;
 
             for (int i = 0; i < groups.Count; i++)
             {
@@ -909,11 +947,14 @@ namespace WingetManagerWpf.Views
                 };
 
                 control.SetExpanded(header.Expanded);
-
-                for (int j = 0; j < group.Rows.Count; j++)
+                if (header.Expanded)
                 {
-                    PackageRowControl row = CreateRow(group.Rows[j], keywords);
-                    control.Rows.Children.Add(row);
+                    FillSection(control, group.Rows, keywords);
+                }
+                else
+                {
+                    // 折叠着不建行：模型暂存，展开那一刻才实例化
+                    _pendingRows[header.Title] = group.Rows;
                 }
 
                 SectionsHost.Children.Add(control);
@@ -922,6 +963,11 @@ namespace WingetManagerWpf.Views
                 _sectionOrder.Add(control);
                 _sectionTitles.Add(header.Title);
             }
+
+            // 索引统一按「分组顺序 + 组内顺序」重排：懒填充/复用后哈希表里的顺序
+            // 与视觉顺序已经不一致，键盘上下导航会跳序。
+            ReindexRows();
+            PruneRowPool();
 
             _stickyDirty = true;
             UpdateStickyHeader();
@@ -948,7 +994,7 @@ namespace WingetManagerWpf.Views
 
             bool expanded = _vm.ToggleGroup(title);
             section.Header.SetExpandedVisual(expanded);
-            section.SetExpanded(expanded);
+            ApplySectionExpanded(section, expanded);
 
             // 折叠会改变其后所有分组的 Y 位置，吸顶头的位置表必须重算；
             // 但此刻还没重新布局，读到的仍是旧坐标——等这一帧的布局跑完再算。
@@ -960,50 +1006,172 @@ namespace WingetManagerWpf.Views
             }));
         }
 
-        private PackageRowControl CreateRow(PackageRowModel model, string[] keywords)
+        /// <summary>
+        /// 建一个行控件并接好事件 —— **每个包只建一次**，之后靠 <see cref="_rowPool"/> 复用。
+        /// <para>
+        /// 事件处理器刻意读 <c>self.RowModel</c> 而不是捕获某个具体的包：控件复用后同一个
+        /// 实例会先后承载不同的包，捕获旧包就会变成「点这一行、勾了那一行」。
+        /// </para>
+        /// </summary>
+        private PackageRowControl CreateRowShell()
         {
             var row = new PackageRowControl();
-
-            // S2：行控件直接绑定模型，不再命令式塞 Package。
-            // SetHighlight / SetCompact 仍走原路径（展示态，不属于数据模型）。
-            row.RowModel = model;
-            row.SetHighlight(keywords);
-            row.SetCompact(_narrow);
-
-            Package captured = model.Package;
-            string capturedKey = model.Key;
+            PackageRowControl self = row;
 
             row.ToggleRequested += delegate
             {
-                // 整行可点的代价是误触：取消勾选前留一份快照，供「撤销」与 Ctrl Z 回退
-                if (_vm.IsChecked(capturedKey))
+                PackageRowModel model = self.RowModel;
+                if (model == null)
                 {
-                    BeginUndo("已取消勾选「" + (captured.Name ?? captured.PackageIdentifier) + "」");
+                    return;
                 }
 
-                _vm.ToggleRow(captured);
+                Package package = model.Package;
+                string key = model.Key;
+
+                // 整行可点的代价是误触：取消勾选前留一份快照，供「撤销」与 Ctrl Z 回退
+                if (_vm.IsChecked(key))
+                {
+                    BeginUndo("已取消勾选「" + (package.Name ?? package.PackageIdentifier) + "」");
+                }
+
+                _vm.ToggleRow(package);
 
                 // ViewModel 是唯一真相：勾选表更新后回写行控件，
                 // 避免「复选框自己翻了、内存里没翻」的两套状态
-                PackageRowControl current;
-                if (_rowByKey.TryGetValue(capturedKey, out current))
+                bool nowChecked = _vm.IsChecked(key);
+                self.ApplyCheckedState(nowChecked);
+
+                // 模型投影与 VM 同步：下次从模型重渲染不会把勾选态读回旧值
+                model.IsChecked = nowChecked;
+            };
+
+            row.CopyRequested += delegate
+            {
+                PackageRowModel model = self.RowModel;
+                if (model != null)
                 {
-                    bool nowChecked = _vm.IsChecked(capturedKey);
-                    current.ApplyCheckedState(nowChecked);
-                    // 模型投影与 VM 同步：下次从模型重渲染不会把勾选态读回旧值
-                    if (current.RowModel != null)
-                    {
-                        current.RowModel.IsChecked = nowChecked;
-                    }
+                    CopyPackageId(model.Package);
                 }
             };
 
-            row.CopyRequested += delegate { CopyPackageId(captured); };
-
             // 右键菜单不挂在行上：整窗共用 SectionsHost 的那一份，见 OnRowMenuOpening
-            _rowByKey[capturedKey] = row;
-            _flatRows.Add(row);
             return row;
+        }
+
+        /// <summary>取一行：池里有就复用，没有才建；随后把模型与两个展示态刷一遍。</summary>
+        private PackageRowControl GetOrCreateRow(PackageRowModel model, string[] keywords)
+        {
+            PackageRowControl row;
+            if (!_rowPool.TryGetValue(model.Key, out row))
+            {
+                row = CreateRowShell();
+                _rowPool[model.Key] = row;
+                _rowPoolAge.Enqueue(model.Key);
+            }
+
+            // S2：行控件的数据入口是 RowModel；SetHighlight / SetCompact 是控件展示态，
+            // 不随模型走。复用后三步都要重做：换模型会重画文本（冲掉高亮内联）、
+            // 重算勾选底色，而窄窗态和关键词是控件自己记住的旧值。
+            row.RowModel = model;
+            row.SetHighlight(keywords);
+            row.SetCompact(_narrow);
+            return row;
+        }
+
+        /// <summary>把上一轮还挂着的行从父容器上摘下来（实例留在池里，这一轮直接复用）。</summary>
+        private void DetachPooledRows()
+        {
+            foreach (KeyValuePair<string, PackageRowControl> pair in _rowPool)
+            {
+                var panel = pair.Value.Parent as Panel;
+                if (panel != null)
+                {
+                    panel.Children.Remove(pair.Value);
+                }
+            }
+        }
+
+        /// <summary>把一组行填进分组块（行实例从池里取）。</summary>
+        private void FillSection(GroupSectionControl section, IList<PackageRowModel> rows, string[] keywords)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                section.Rows.Children.Add(GetOrCreateRow(rows[i], keywords));
+            }
+        }
+
+        /// <summary>
+        /// 展开/折叠一个分组块。折叠着的组在重建时不建行（模型暂存在 <see cref="_pendingRows"/>），
+        /// 展开这一刻才填 —— 折叠态下那几十行谁也不会看，没必要跟着一次搜索重建一起膨胀。
+        /// 三条调用路径（重建、点分组头、ViewModel 更新回灌）都必须走这里，否则会出现
+        /// 「是展开的但一行都没填」的空分组。
+        /// </summary>
+        private void ApplySectionExpanded(GroupSectionControl section, bool expanded)
+        {
+            section.SetExpanded(expanded);
+            if (!expanded)
+            {
+                return;
+            }
+
+            string title = section.Header.GroupTitle;
+            IList<PackageRowModel> pending;
+            if (_pendingRows.TryGetValue(title, out pending))
+            {
+                _pendingRows.Remove(title);
+                FillSection(section, pending, _lastKeywords);
+                ReindexRows();
+                _stickyDirty = true;
+            }
+        }
+
+        /// <summary>
+        /// 按「分组顺序 + 组内顺序」整表重建行索引（<see cref="_rowByKey"/> / <see cref="_flatRows"/>）。
+        /// 懒填充会把行补在容器的最后，索引必须重排一次，否则键盘上下导航会跳序。
+        /// </summary>
+        private void ReindexRows()
+        {
+            _rowByKey.Clear();
+            _flatRows.Clear();
+
+            for (int i = 0; i < _sectionOrder.Count; i++)
+            {
+                UIElementCollection rows = _sectionOrder[i].Rows.Children;
+                for (int j = 0; j < rows.Count; j++)
+                {
+                    var row = rows[j] as PackageRowControl;
+                    if (row == null)
+                    {
+                        continue;
+                    }
+
+                    _flatRows.Add(row);
+
+                    PackageRowModel model = row.RowModel;
+                    if (model != null)
+                    {
+                        _rowByKey[model.Key] = row;
+                    }
+                }
+            }
+        }
+
+        /// <summary>池超容量时按入池顺序淘汰：本轮视图里在用的键挪到队尾，只丢用不上的实例。</summary>
+        private void PruneRowPool()
+        {
+            int guard = _rowPoolAge.Count;
+            while (_rowPool.Count > RowPoolCapacity && guard-- > 0 && _rowPoolAge.Count > 0)
+            {
+                string key = _rowPoolAge.Dequeue();
+                if (_rowByKey.ContainsKey(key))
+                {
+                    _rowPoolAge.Enqueue(key);
+                    continue;
+                }
+
+                _rowPool.Remove(key);
+            }
         }
 
         /// <summary>
