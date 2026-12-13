@@ -568,16 +568,29 @@ T18 的 34 条在日志里逐条可见，含上表全部新增项。
 
 `无法自动重装清单` 原来把**全部**非可重装包都列出来（本机 43 项），绝大多数是运行库、
 系统自带应用和驱动 —— 用户要的是「重装系统后需要我自己装的」，不是装机清单全集。
-本轮加入自动排除，页面从 43 项收敛到 13 项。
+本轮加入自动排除，页面从 43 项收敛到 10 项（后续三处漏判修复又从 13 → 10；夸克网盘别名修复后 10 → 9）。
 
-### 19.1 四类规则
+### 19.1 五类规则
 
 | 类别 | 判定依据 | 本机实例 |
 |---|---|---|
-| 运行库 | `IsDependency` 元数据 + 关键词 `redistributable` / `runtime` / `framework package` / `.net native` / `handwriting` / `directx` / `visual c++` | MSVC++ 2005 Redistributable、.Net Native Framework、WinAppRuntime.Main/Singleton、Windows App Runtime DDLM、Ink.Handwriting |
-| 系统自带 | msix 家族前缀 `msix\microsoft.windows*` / `microsoft.winget.*` / `microsoft.screensketch` + 关键词 `microsoft edge` / `game bar` / `截图工具` / `windows package manager` | Windows 记事本 / 计算器、截图工具、Microsoft Edge、Game Bar 的 Edge、winget 源包 |
+| 运行库 | `IsDependency` 元数据 + 关键词 `redistributable` / `runtime` / `framework package` / `.net native` / `handwriting` / `directx` / `visual c++` / `hrcontextmenu` / `contextmenu` | MSVC++ 2005 Redistributable、.Net Native Framework、WinAppRuntime.Main/Singleton、Windows App Runtime DDLM、Ink.Handwriting、**HRContextMenu（火绒右键菜单扩展，随宿主回来）** |
+| 系统自带 | msix 家族前缀 `msix\microsoft.windows*` / `microsoft.winget.*` / `microsoft.screensketch` / `microsoft.webpimageextension` + 关键词 `microsoft edge` / `game bar` / `截图工具` / `windows package manager` | Windows 记事本 / 计算器、截图工具、Microsoft Edge、Game Bar 的 Edge、winget 源包、**WebP 映像扩展（随系统更新）** |
 | 驱动 | `driver` / `驱动` / `realtek` / `nvidia` / `radeon` / `amd software` / `management engine` / `chipset` / `audio control` | AMD Software / Radeon / Install Manager、Realtek Audio Driver / Control、Intel Management Engine |
-| 清单已含 | 名字、整个标识符、标识符里**除厂商段以外**的段做包含匹配；厂商段只做「服务类」弱匹配 | Mozilla Maintenance Service（Firefox 在清单里）、LocalSend MSIX Helper、ThunderExt1/2、PixPin、WorkBuddy、Microsoft Edge |
+| 清单已含 | 名字、整个标识符、标识符里**除厂商段以外**的段做包含匹配；厂商段只做「服务类」弱匹配；再叠加**显式别名表**（`weixin`/`weixinshare`/`微信` → `wechat`；`夸克网盘`/`quarkclouddrive` → `alibabaquarkclouddrive`，只用于本类） | Mozilla Maintenance Service（Firefox 在清单里）、LocalSend MSIX Helper、ThunderExt1/2、PixPin、WorkBuddy、Microsoft Edge、**Weixin（= 清单里的 Tencent.WeChat.Universal）**、**夸克网盘（= 清单里的 Alibaba.QuarkCloudDrive）** |
+| 附属组件 | `SatelliteHostRules`：附属组件**精确特征**命中 + 同批存在**另一个**包命中同一规则的主程序家族关键词（按包键排除自身，且候选自身命中任一附属组件特征时不得当宿主）；宿主不在则保守保留。优先级在「清单已含」之后 | **Microsoft.Office.ActionsServer / OfficePushNotificationsUtility / Local AI Manager for Microsoft 365**（宿主 Microsoft 365 企业应用版，键含 `o365proplusretail`）、**vs_CoreEditorFonts**（宿主 VS 生成工具 2022，键含 `37f690cd`） |
+
+`hrcontextmenu` / `contextmenu` 只按**显示名**匹配：PixPin 的包键虽含 `pixpincontextmenu`，
+但显示名是 `PixPin`，不会命中；中文「右键菜单」有意不收，避免把右键菜单管理/增强类正常工具一起藏掉。
+msix 家族前缀必须逐条列明产品，绝不放宽成 `msix\microsoft.` —— 那会把 Office / VS 一起误判为系统自带。
+
+「附属组件归主」的两段关键词分工同样不可颠倒：附属组件侧只收逐条列明的精确特征
+（`microsoft.office.actionsserver` / `officepushnotification` / `aimgr` / `vs_coreeditorfonts`），
+主程序家族侧也只收能锁定主程序的词（`o365proplusretail` / `microsoft 365` / `visual studio` / `37f690cd`），
+**不用裸 `office` / `vs`** —— 仅名字含宽词的无关模板库不是宿主。候选宿主若自身命中任一附属组件
+特征也要跳过：删掉真实主程序后，几个孤立组件不得互相当宿主继续被藏掉。
+规则表在 `ExportProfiles.SatelliteHostRules` 与 `tools/rebuild_uninstallable_html.py:SATELLITE_HOST_RULES`
+两处逐条同步，`--check` 会程序化比对，漂移即报错。
 
 ### 19.2 两条必须记住的判定原则
 
@@ -593,18 +606,27 @@ T18 的 34 条在日志里逐条可见，含上表全部新增项。
 
 ### 19.3 不静默丢弃
 
-被排除的 30 项没有消失，页面里是一个折叠块：
+被排除的 38 项没有消失，页面里是一个折叠块：
 
 ```
-已自动隐藏 30 项（运行库 11 · 系统自带 7 · 驱动 6 · 清单已含 6），点击展开
+已自动隐藏 38 项（运行库 12 · 系统自带 8 · 驱动 6 · 清单已含 8 · 附属组件 4），点击展开
   Microsoft Visual C++ 2005 Redistributable (x64)   运行库
+  HRContextMenu                                     运行库
+  WebP 映像扩展                                      系统自带
+  Weixin                                            清单已含
+  夸克网盘                                           清单已含
   Realtek Audio Driver                              驱动
   Mozilla Maintenance Service                       清单已含
+  Microsoft.Office.ActionsServer                    附属组件
+  OfficePushNotificationsUtility                    附属组件
+  Local AI Manager for Microsoft 365                附属组件
+  vs_CoreEditorFonts                                附属组件
   ...
 ```
 
 三个理由：① 用户能核对规则有没有误判，误判了能直接反馈；② 「清单为什么这么短」
-有据可查；③ 打印时该块隐藏，纸面上不留无用信息。
+有据可查；③ 打印时该块隐藏，纸面上不留无用信息。折叠块排在正文**之后**，
+先看要装的，再看被藏起来的（`{{SECTIONS}}` 在前、`{{EXCLUDED}}` 在后）。
 
 配套的一致性：页面条数、`{{TOTAL}}`、统计卡、`ExportResult.UninstallableCount`
 全部取**排除后**的数量。全部被排除时走空清单模板，但会补一句
@@ -614,20 +636,25 @@ T18 的 34 条在日志里逐条可见，含上表全部新增项。
 ### 19.4 有意不做的
 
 - **合并同名 x64/x86**：仍是两个独立安装单位，合并会让人漏装 32 位 runtime。架构徽标保留。
-- **按厂商推断重复**：`Weixin`（微信的共享目标 msix）没能匹配上 `Tencent.WeChat.Universal`，
-  因为没有任何共同 token。要么维护一张别名表（会越养越烂），要么接受它多留一行 —— 选后者。
-- **把 Office / VS 的子组件也折叠**：`Microsoft.Office.ActionsServer`、
-  `OfficePushNotificationsUtility`、`vs_CoreEditorFonts`、`Microsoft Visual Studio Installer`
-  确实是噪声，但它们不属于这四类，本轮不动。要收的话应该单独做「主产品的子组件」一类。
+- **按读音/厂商做模糊推断**：仍不做。`Weixin`（微信共享目标 msix）与清单里的
+  `Tencent.WeChat.Universal` 没有任何共同 token，先前选择接受它多留一行；本轮改为
+  **只收逐条列明的显式别名**（`weixin` / `weixinshare` / `微信` → `wechat`；
+  `夸克网盘` / `quarkclouddrive` → `alibabaquarkclouddrive`，即 `norm("Alibaba.QuarkCloudDrive")`，
+  点号去掉后两段拼接），且只在 Duplicate 判定里生效。别名表不做拼音猜测，也不参与其余三类判定。
+- **把 Office / VS 的主程序也折叠**：只收显式列明的 4 个附属组件，
+  `Microsoft 365 企业应用版 - zh-cn`、`Microsoft Visual Studio Installer`、
+  `Visual Studio 生成工具 2022` 仍是正文里的主程序。附属组件侧绝不用裸 `office` / `vs`
+  这类宽词，家族关键词只用于验证宿主存在；宿主不在时保守保留，绝不误杀孤立组件。
 
 ### 19.5 验证
 
 | 项 | 结果 |
 |---|---|
-| 规则离线复算（`tools/rebuild_uninstallable_html.py`） | 43 → **保留 13 / 排除 30**（运行库 11 · 系统自带 7 · 驱动 6 · 清单已含 6） |
-| 产物结构校验（`tools/_tmp_verify_new_html.py`，56 项） | 全 PASS：13 条正文、30 条折叠、四类各抽一条命中、保留项一个不少、审计 #1–#8 的锁全部仍在、标签配对 0 错 |
-| 产物 | 22225 B / 308 行 / UTF-8 无 BOM / CRLF / 裸 LF 0 |
-| SelfTest | T18 改分节标题、T18b 改成「运行库被排除」语义、新增 **T65**（四类各命中 + 厂商段不误判 + 无清单时不猜重复）；**待复跑** |
+| 规则离线复算（`tools/rebuild_uninstallable_html.py`） | 43 → **保留 5 / 排除 38**（运行库 12 · 系统自带 8 · 驱动 6 · 清单已含 8 · 附属组件 4）；三处漏判与夸克网盘归类不变，新增 4 项落到附属组件；C#/Python `SatelliteHostRules` 程序化比对一致，`--check` 幂等 |
+| 产物结构校验 | 重建后核对：5 条正文（DeepSeek / Microsoft 365 / VS Installer / VS 生成工具 2022 / 雷电模拟器14）、38 条折叠、4 项各标「附属组件」且不在正文、无残留占位符、UTF-8 无 BOM / CRLF / 裸 LF 0（原 56 项基线工具本轮未重跑） |
+| 产物 | 18220 B / 254 行 / UTF-8 无 BOM / CRLF / 裸 LF 0 |
+| SelfTest | T18 改分节标题、T18b 改成「运行库被排除」语义（正文在前、折叠块在后）、T65（四类各命中 + 厂商段不误判 + 无清单时不猜重复）、T66（三处漏判各一条结构化原因断言 + 计数 + 全隐藏时空模板 `HIDDEN_NOTE` 整句锚定 + PixPin 误杀边界锁）、T67（夸克网盘别名归一的 4 条结构化断言，含清单无该包时的反向边界锁）、新增 **T68**（4 项 `Reason=Satellite` + 5 主程序 `Keep` + 六类误杀边界，共 22 条）；总数预期 **743**（70 用例；其后「标题栏去掉 ⓘ」再减 1 条 Info 字形断言 → 742），**待复跑（先 `build-exe.bat` 重编 `dist\WingetManager.exe`，再 `tests\SelfTest\verify-once.bat`）** |
+| SelfTest（终审三条修复后） | 新增 **T55b**（`ExportCoordinator` 失败的那一个也回滚，回不动如实报 `RollbackFailed`，7 条）、**T69**（C# ↔ Python 两套排除规则表逐条一致，35 条）与 **T70**（导出初始路径真的读回 `settings.ExportPath`，8 条）；**实跑 792/792 PASS**（73 用例，2026-12-13） |
 
 `tools/rebuild_uninstallable_html.py` 是为「不动系统就能看效果」准备的离线重建工具：
 数据来自 `tools/uninstallable-source.json`（上次导出的一次快照）+ `apps.json` 的包 ID，

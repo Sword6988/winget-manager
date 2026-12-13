@@ -57,7 +57,7 @@
 | 42 | `qt_app.py::main/_install_logging` | `App.xaml.cs` | 等价 | 单实例 → 全局异常兜底 → 日志初始化 → 主窗口 |
 | 43 | `qt_common.py::default_export_path` | `Core/AppPaths.cs::DefaultExportPath` | 近似 | **有意差异**：默认改为 exe 目录\`Export`\apps.json（`AppDomain.BaseDirectory` 定位，自动建目录），不再用「上次导出路径」；建不出目录时才回退 `D:\apps.json` → 文档 → 用户目录 |
 | 44 | `qt_common.py::settings()`（QSettings） | `Core/SettingsStore.cs`（settings.json） | 近似 | 键名语义对齐，介质不同（见 §3 #1） |
-| 45 | `qt_common.py::app_icon/_brand_arrow_path` | `Assets/app.ico`（`tools/make_icon.py` 生成） | 等价 | 圆角方渐变 + 下箭头托盘；五档尺寸 |
+| 45 | `qt_common.py::app_icon/_brand_arrow_path` | `Assets/app.ico`（`tools/make_icon.py` 生成） | 等价 | 圆角方渐变 + 下箭头托盘；五档尺寸（256/64/48/32/16） |
 
 ## 2. UI 布局对应
 
@@ -67,7 +67,7 @@
 
 | 层 | 原版（Qt） | 本版（WPF） | 关键尺寸/文案 |
 |---|---|---|---|
-| 标题栏 | `qt_ui.TitleBar`，高 52 | Row0，高 48（`Metrics.TitleBarHeight`） | 品牌标 26×26 圆角 8（实心主色 + 白色入盘矢量图标）+ 标题 14 SemiBold + 版本标签 + 竖分隔 + 扫描状态圆点/副标题；右侧「关于/最小化/最大化/关闭」46×32 |
+| 标题栏 | `qt_ui.TitleBar`，高 52 | Row0，高 48（`Metrics.TitleBarHeight`） | 品牌标 26×26 圆角 8（实心主色 + 白色入盘矢量图标）+ 标题 14 SemiBold + 版本标签 + 竖分隔 + 扫描状态圆点/副标题；右侧「最小化/最大化/关闭」44×34（v7 放大；「关于」只走左侧导航栏，标题栏不再放 ⓘ 入口与竖分隔） |
 | 顶部渐变线 | TitleBar 顶部 3px | 已去掉，改标题栏底部 1px `Brush.Line` | **有意差异**：3px 亮条在 48px 高的标题栏里抢注意力，与 v5「靠明度差拉层级、不靠装饰线」的取向冲突 |
 | 头部统计卡 | 副标题 + 4 张 `StatCard` | 无独立头部：副标题并入标题栏，各分组计数进命令条分段器，勾选数进浮动选择条 | **有意差异**（v3 起）：4 张卡占掉 96px 竖向空间，而计数属「扫一眼就够」的信息 |
 | 工具条 / 命令条 | 半透明圆角条 | Row1，高 56（`Metrics.CommandBarHeight`），与页面同底 | 三段式列定义 `6*`(200–460) / `Auto` / `1*`(min 16) / `Auto`：先长搜索框，长满后余量落在中间留白，右侧动作贴右不漂移 |

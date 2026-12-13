@@ -20,7 +20,8 @@ rem  NOTE: keep this file ASCII-only. cmd.exe reads .bat with the OEM code
 rem  page; a Chinese comment gets misparsed and can swallow the following
 rem  backslash, which breaks every path in the script.
 rem
-rem  Usage:   build-exe.bat
+rem  Usage:   build-exe.bat          (double-click: window stays open)
+rem           build-exe.bat nopause  (CI / console: never pauses)
 rem =====================================================================
 
 set "ROOT=%~dp0"
@@ -28,6 +29,10 @@ set "PACKPROJ=%ROOT%tools\pack-sdk\Pack.csproj"
 set "PACKOUT=%ROOT%tools\pack-sdk\out"
 set "DIST=%ROOT%dist"
 set "DOTNET="
+rem Double-click detection: set HOLD=1 unless caller passed "nopause".
+rem Every exit path funnels through :finish, which pauses when HOLD=1.
+set "HOLD=1"
+if /i "%~1"=="nopause" set "HOLD=0"
 
 if not exist "%PACKPROJ%" goto :no_proj
 if not exist "%ROOT%WingetManagerWpf\WingetManagerWpf.csproj" goto :no_src
@@ -95,8 +100,7 @@ certutil -hashfile "%DIST%\WingetManager.exe" SHA256
 echo.
 echo  Copy dist\WingetManager.exe to any Windows machine with .NET Framework 4.8.
 echo.
-endlocal
-exit /b 0
+goto :ok
 
 :leak_warn
 echo [4/4] WARNING - build output contains extra files besides the exe:
@@ -104,29 +108,31 @@ dir /b "%PACKOUT%"
 echo.
 echo The single-file copy in dist\ is still valid, but please check why the
 echo build produced sibling files (a NuGet reference was probably added).
-endlocal
-exit /b 0
+goto :ok
+
+:ok
+set "RC=0"
+goto :finish
 
 :running
 echo [ERROR] WingetManager.exe is running.
 echo.
 echo   Close the application, then run this script again. The exe in dist\ is
 echo   locked while it runs, so the final copy would fail after a full build.
-echo.
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
 
 :no_proj
 echo [ERROR] Pack project not found:
 echo         %PACKPROJ%
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
 
 :no_src
 echo [ERROR] Source project not found:
 echo         %ROOT%WingetManagerWpf\WingetManagerWpf.csproj
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
 
 :no_dotnet
 echo [ERROR] The .NET SDK CLI (dotnet) was not found.
@@ -136,25 +142,33 @@ echo   No Visual Studio and no admin rights are required for the SDK itself.
 echo.
 echo   Alternative (needs Visual Studio or tools\build-deps):
 echo     build-release.bat
-echo.
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
 
 :build_failed
 echo.
 echo [ERROR] Build failed. See the compiler output above.
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
 
 :no_output
 echo [ERROR] Build reported success but %PACKOUT%\WingetManager.exe is missing.
 echo         Check the AssemblyName in tools\pack-sdk\Pack.csproj.
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
 
 :copy_failed
 echo [ERROR] Could not copy the exe into %DIST%.
 echo         The most common cause is that WingetManager.exe is still running
 echo         (close it and run this script again).
-endlocal
-exit /b 1
+set "RC=1"
+goto :finish
+
+rem ---------------------------------------------------------------------
+rem Single exit funnel: pause only for double-click (HOLD=1) so the user
+rem can read the result; console/CI runs (nopause) return immediately.
+rem ---------------------------------------------------------------------
+:finish
+echo.
+if "%HOLD%"=="1" pause
+endlocal & exit /b %RC%

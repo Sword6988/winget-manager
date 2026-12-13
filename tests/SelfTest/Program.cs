@@ -124,6 +124,8 @@ namespace WingetManagerWpf.SelfTest
             // ── S0 底座件（v7 UI 重构第一阶段：只加 WPF-free 逻辑底座，不动旧行为） ──
             RunCase("T54 ExportCoordinator 成功事务：三产物全部提交、Files 齐全", CaseExportCoordinatorSuccess);
             RunCase("T55 ExportCoordinator commit 中途失败 → 回滚到导出前原字节（CommitFailedRolledBack）", CaseExportCoordinatorRollback);
+            RunCase("T55b ExportCoordinator 失败的那一个也回滚（就地截断后回不动 → 如实报 RollbackFailed）",
+                CaseExportCoordinatorFailingTargetRolledBack);
             RunCase("T56 ExportCoordinator 准备阶段失败 → StagingFailed 且不留 .tmp、不动目标", CaseExportCoordinatorStagingFailed);
             RunCase("T57 RuntimeCache.Clear() 清空条目并落盘空 schema", CaseRuntimeCacheClear);
             RunCase("T58 PackageRowModel 投影 + IsChecked 只在可重装行生效并通知", CasePackageRowModel);
@@ -134,7 +136,24 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T63 BuildRowModels 可绑定投影与 Rebuild 同构（勾选/折叠/搜索）", CaseBuildRowModels);
             RunCase("T64 恢复脚本的环境探测与调用卫生（bat 审计 #6–#10）", CaseRestoreBatEnvHygiene);
             RunCase("T65 无法自动重装清单的自动排除（运行库/系统自带/驱动/清单已含）", CaseUninstallableExclusion);
+            RunCase("T66 自动排除三处漏判回归（HRContextMenu / WebP 映像扩展 / Weixin）",
+                CaseUninstallableExclusionRegressions);
+            RunCase("T67 夸克网盘别名归一（夸克网盘 = Alibaba.QuarkCloudDrive）",
+                CaseQuarkCloudDriveAlias);
+            RunCase("T68 附属组件归主（Office 三项 / VS 字体包 + 主程序保护与误杀边界）",
+                CaseSatelliteOfHost);
+            RunCase("T69 双实现排除规则表同步：ExportProfiles 与 rebuild_uninstallable_html.py 逐条一致",
+                CaseRuleTablesInSync);
+            RunCase("T70 导出初始路径真的读回「上次导出路径」（PRD P0-F.2，终审缺口）",
+                CaseExportPathRemembered);
 
+            // 当前基线：73 个用例 / 792 条断言。T66 内含 contextmenu「只按显示名、
+            // 不按包键匹配」的误杀边界锁（PixPin → Keep/None）；T67 锁夸克网盘中英文别名
+            // 与「清单无该包时不猜重复」的反向边界；T68 锁四条 Satellite 原因、五个主程序
+            // 仍在正文，以及「主程序/独立工具/宿主缺失/孤立组件互相当宿主/裸宽词无关包」
+            // 五类不得误判的边界；T69 把「C# 与 Python 两套排除规则表」锁在一起
+            // （这两张表长期只能靠人工同步，漂移的后果是 HTML 清单与 app 内导出结论不一致）。
+            // 改动断言数请同步 tests/README.md 与 docs/UI-REDESIGN-v7.md 的计数。
             Console.WriteLine(new string('=', 64));
             Console.WriteLine("总计: " + (_passed + _failed) + " 项断言, 通过 " + _passed + ", 失败 " + _failed);
             if (_failed > 0)
@@ -898,18 +917,24 @@ namespace WingetManagerWpf.SelfTest
             True(text.Contains("排在最后导入"), "import 前告知它最后导入");
             True(!HasLoneLf(text), "全篇没有孤立 \\n");
 
-            // Add-AppxPackage 的 -Path **接受** http/https URI（实测：-WhatIf 直接以 URL 为目标，
-            // 事件日志有「检查被阻止的 URI」+「为 https://… 获取暂存会话」）。所以「必须先落盘再装」
-            // 是误解，锁住 URL 直传，避免以后有人按错误认知改成两步下载。
-            int ps = text.IndexOf("Add-AppxPackage -Path 'https://", StringComparison.Ordinal);
-            True(ps > 0, "预览版更新走 Add-AppxPackage -Path <https URI>（该参数接受 URI）");
-            // 它失败不算致命（网络被拦 / 已是同版本），但必须可见：否则下一行「环境准备完成」会撒谎。
-            // 从 ps 之后开始找：文件头 chcp 那段也有一句 `if errorlevel 1 echo`，取全文第一处会锚错位置。
-            int check = text.IndexOf("if errorlevel 1 echo", ps, StringComparison.Ordinal);
-            True(check > ps, "Add-AppxPackage 之后有 errorlevel 检查（失败要可见）");
-            // 注意匹配的是命令行 `winget import -i`，不是第 30 行那句面向用户的说明文字
-            True(text.IndexOf("winget import -i", StringComparison.Ordinal) > check,
+            // winget 自身升级：单独一条命令，且必须在 --all 之前——
+            // 批量升级跑到 winget 那一步会整体中止（winget-cli #4283），
+            // 而自升级又常报 0x80073d02「包正在使用」却其实已经装上（#3377），故只提示不中断。
+            int selfUpg = CommandLineIndex(text, "winget upgrade --id Microsoft.AppInstaller");
+            True(selfUpg > 0, "单独一条升级 winget 自身（不再靠 --all 顺手升）");
+            string selfUpgText = LineAt(text, selfUpg);
+            True(selfUpgText.Contains("--accept-package-agreements")
+                 && selfUpgText.Contains("--accept-source-agreements"),
+                 "自升级带 agreements（干净机器上不会停在源协议交互提示）");
+            int upgAll = text.IndexOf("winget upgrade --all", StringComparison.Ordinal);
+            True(upgAll > 0 && selfUpg < upgAll,
+                 "自升级在 --all 之前（否则批量升级会被 winget 自升级打断）");
+            int selfCheck = text.IndexOf("if errorlevel 1 echo", selfUpg, StringComparison.Ordinal);
+            True(selfCheck > selfUpg, "自升级之后有 errorlevel 检查（失败要可见）");
+            // 注意匹配的是命令行 `winget import -i`，不是开场那句面向用户的说明文字
+            True(text.IndexOf("winget import -i", StringComparison.Ordinal) > selfCheck,
                  "errorlevel 检查在 import 之前（提示完继续导入）");
+            True(!text.Contains("Add-AppxPackage"), "不再装 winget 预览版（该步已移除）");
 
             // 旧版 winget（pin 是 1.6 才有的子命令）下必须整步跳过升级：
             // 钉不住就硬升 = 把代理升断 = 后面导入全崩，正是脚本最该防的失败模式。
@@ -960,10 +985,11 @@ namespace WingetManagerWpf.SelfTest
         /// 恢复脚本的「环境探测与调用卫生」（本轮 bat 审计 #6–#10）：<br/>
         /// #6 管理员判定不能被 Server 服务状态带偏（net session 服务停掉时管理员也会失败）；<br/>
         /// #7 脚本不能继承父 cmd 的 extensions / 延迟展开状态；<br/>
-        /// #8 winget install 在干净机器上缺 agreements 会停在交互提示上；<br/>
-        /// #9 chcp 936 有代码页依赖，改动要能还原；<br/>
-        /// #10 PowerShell 的 -ExecutionPolicy Bypass 是杀软高危特征，而 -Command 本就不受它约束。<br/>
-        /// 每条都只锚「整行命令」，不锚自然语言说明——模板里解释这些改动的 rem 会提到同样字样。
+        /// #8/#10 随「环境准备三步 → 两步」作废（App Runtime 与 winget 预览版都不再安装），<br/>
+        /// 改为反向断言，锁住「这两步是有意删掉的，以后不许重新长回来」；<br/>
+        /// #9 chcp 936 有代码页依赖，改动要能还原。<br/>
+        /// #6–#9 只锚「整行命令」，不锚自然语言说明——模板里解释这些改动的 rem 会提到同样字样；
+        /// #8/#10 反过来是全文反向断言，所以这两步删掉后模板里连字样都不许再出现。
         /// </summary>
         private static void CaseRestoreBatEnvHygiene()
         {
@@ -1005,28 +1031,16 @@ namespace WingetManagerWpf.SelfTest
             True(!text.Contains("net session >nul 2>nul\r\nif errorlevel 1 ("),
                  "#6 不再单独拿 net session 当唯一依据（旧写法已移除）");
 
-            // ── #8 App Runtime 安装缺 agreements ────────────────────────────────
-            int runtime = CommandLineIndex(text, "winget install --id Microsoft.WindowsAppRuntime");
-            True(runtime > 0, "#8 App Runtime 安装行存在");
-            string runtimeText = LineAt(text, runtime);
-            True(runtimeText.Contains("--accept-package-agreements"),
-                 "#8 带 --accept-package-agreements（干净机器上不会停在交互提示）");
-            True(runtimeText.Contains("--accept-source-agreements"), "#8 带 --accept-source-agreements");
-            int preview = text.IndexOf("Add-AppxPackage -Path 'https://", StringComparison.Ordinal);
-            int runtimeCheck = text.IndexOf("if errorlevel 1 echo", runtime, StringComparison.Ordinal);
-            True(runtimeCheck > runtime && runtimeCheck < preview,
-                 "#8 App Runtime 之后、预览版之前有 errorlevel 检查（失败要可见）");
-
-            // ── #10 PowerShell 调用卫生 ─────────────────────────────────────────
-            int ps = CommandLineIndex(text, "powershell ");
-            True(ps > 0, "#10 powershell 调用行存在");
-            string psText = LineAt(text, ps);
-            True(!psText.Contains("-ExecutionPolicy"),
-                 "#10 去掉 -ExecutionPolicy Bypass（-Command 不受执行策略约束，白加只会触发杀软告警）");
-            True(psText.Contains("-NoProfile") && psText.Contains("-NonInteractive"),
-                 "#10 -NoProfile + -NonInteractive（不读用户 profile，也不挂起等输入）");
-            True(psText.Contains("Add-AppxPackage -Path 'https://aka.ms/getwingetpreview'"),
-                 "#10 URL 直传未被顺手改坏");
+            // ── #8 / #10 已随「三步环境准备 → 两步」作废 ──────────────────────────
+            // App Runtime 与升级 winget 无关；预览版也不再安装。改成反向断言：
+            // 锁住这两步是有意删除的，而不是漏改。
+            True(!text.Contains("WindowsAppRuntime"), "#8 不再安装额外的运行时组件（该步已移除）");
+            True(!text.Contains("Add-AppxPackage"), "#10 不再用 Add-AppxPackage 装预览版");
+            True(!text.Contains("getwingetpreview"), "#10 预览版 URL 不再出现");
+            True(!text.Contains("powershell"), "#10 不再调用 PowerShell（已无需要它的步骤）");
+            True(text.Contains("=== 环境准备 [1/2]") && text.Contains("=== 环境准备 [2/2]"),
+                 "步骤编号收敛为 [1/2] 与 [2/2]");
+            True(!text.Contains("[3/3]") && !text.Contains("[2/3]"), "旧的三步编号已彻底消失");
         }
 
         /// <summary>
@@ -1249,6 +1263,292 @@ namespace WingetManagerWpf.SelfTest
             // 不传 all 时退回旧行为：没有清单可比，只能按前三类过滤
             string standalone = ExportProfiles.BuildUninstallableHtml(candidates);
             True(standalone.Contains("已自动隐藏 4 项"), "没有 winget 清单时不猜重复（只排运行库/系统自带/驱动）");
+        }
+
+        /// <summary>
+        /// T66 三处漏判回归：火绒右键菜单扩展 → 运行库；系统 WebP 编解码扩展 → 系统自带；
+        /// 微信共享目标（Weixin）→ 清单已含（显式别名表命中 Tencent.WeChat.Universal）。
+        /// <para>
+        /// 锚点取 <see cref="ExportProfiles.SplitUninstallable"/> 的结构化结果（按包键找原因），
+        /// 不在 HTML 文本里做自然语言 IndexOf —— 正文和折叠块都可能出现同一软件名，字符串命中会假锚。
+        /// 三条全被排除时走空清单模板（没有折叠块），HTML 那条断言整句锚定 HIDDEN_NOTE 的去向说明，
+        /// 不锚「运行库」这种散词。
+        /// </para>
+        /// </summary>
+        private static void CaseUninstallableExclusionRegressions()
+        {
+            var wingetList = new List<Package>
+            {
+                new Package
+                {
+                    Name = "WeChat", PackageIdentifier = "Tencent.WeChat.Universal",
+                    Source = "winget", Reinstallable = true
+                }
+            };
+            var candidates = new List<Package>
+            {
+                new Package
+                {
+                    Name = "HRContextMenu",
+                    PackageIdentifier = @"msix\hrcontextmenu_1.0.0.0_neutral__m6ed0pe7fcjg8",
+                    IdKind = WingetManagerWpf.Models.IdKind.Msix
+                },
+                new Package
+                {
+                    Name = "WebP 映像扩展",
+                    PackageIdentifier = @"msix\microsoft.webpimageextension_1.2.47.0_x64__8wekyb3d8bbwe",
+                    IdKind = WingetManagerWpf.Models.IdKind.Msix
+                },
+                new Package
+                {
+                    Name = "Weixin",
+                    PackageIdentifier = @"msix\weixinshare_1.0.0.0_neutral__fv0hcek9q9tbw",
+                    IdKind = WingetManagerWpf.Models.IdKind.Msix
+                }
+            };
+
+            UninstallableSelection selection = ExportProfiles.SplitUninstallable(candidates, wingetList);
+            Equal(0, selection.Keep.Count, "三条漏判不再留在「需要手动重装」正文");
+            Equal(3, selection.Hidden.Count, "三条都进了自动排除区");
+            Equal(ExcludeReason.Dependency,
+                  ReasonOfExcluded(selection, @"msix\hrcontextmenu_1.0.0.0_neutral__m6ed0pe7fcjg8"),
+                  "HRContextMenu（火绒右键菜单扩展）→ 运行库/依赖");
+            Equal(ExcludeReason.Builtin,
+                  ReasonOfExcluded(selection, @"msix\microsoft.webpimageextension_1.2.47.0_x64__8wekyb3d8bbwe"),
+                  "WebP 映像扩展（随系统更新）→ 系统自带");
+            Equal(ExcludeReason.Duplicate,
+                  ReasonOfExcluded(selection, @"msix\weixinshare_1.0.0.0_neutral__fv0hcek9q9tbw"),
+                  "Weixin → 清单已含（别名表命中 WeChat）");
+
+            string html = ExportProfiles.BuildUninstallableHtml(candidates, wingetList);
+            True(html.Contains("其中 3 项无法自动重装，但都属于运行库、系统自带、清单已含，已自动隐藏。"),
+                 "全部隐藏时走空模板，note 逐类说明去向（整句锚定，不锚散词）");
+
+            // 误杀边界锁：contextmenu 只扫**显示名**，绝不扫包键。PixPin 的包键含
+            // pixpincontextmenu，但显示名是正经软件名且不在清单里 → 必须留在 Keep、Reason=None。
+            // 这条一旦回归（比如改成按 key 匹配），PixPin 会被静默藏掉，用户重装后漏装。
+            const string pixPinKey = @"msix\pixpincontextmenu_1.0.0.0_x64__xxx";
+            var pixPinCandidates = new List<Package>
+            {
+                new Package
+                {
+                    Name = "PixPin", PackageIdentifier = pixPinKey,
+                    IdKind = WingetManagerWpf.Models.IdKind.Msix
+                }
+            };
+            UninstallableSelection pixPinSelection =
+                ExportProfiles.SplitUninstallable(pixPinCandidates, wingetList);
+            True(pixPinSelection.Keep.Count == 1
+                 && string.Equals(pixPinSelection.Keep[0].PackageIdentifier, pixPinKey, StringComparison.Ordinal)
+                 && ReasonOfExcluded(pixPinSelection, pixPinKey) == ExcludeReason.None,
+                 "PixPin 包键含 pixpincontextmenu 但显示名是 PixPin → Keep/None（不按包键匹配）");
+        }
+
+        /// <summary>
+        /// T67 夸克网盘别名归一回归：注册表条目显示名是中文「夸克网盘」，winget 清单里是
+        /// <c>Alibaba.QuarkCloudDrive</c>，两者没有任何共同 token。整标识符归一化后是
+        /// <c>alibabaquarkclouddrive</c>（点号去掉、两段拼接），中文名经显式别名表映射到
+        /// 同一个 key 才能命中 Duplicate。锚点为 <see cref="ExportProfiles.SplitUninstallable"/>
+        /// 的结构化结果（按包键取原因），不在 HTML 文本里做自然语言 IndexOf。
+        /// </summary>
+        private static void CaseQuarkCloudDriveAlias()
+        {
+            const string quarkKey = @"arp\user\x64\{6fcbefa0-dd11-4eb0-a87d-46daf26bf2b7}_is1";
+            var wingetList = new List<Package>
+            {
+                new Package
+                {
+                    Name = "Quark Cloud Drive", PackageIdentifier = "Alibaba.QuarkCloudDrive",
+                    Source = "winget", Reinstallable = true
+                }
+            };
+            var candidates = new List<Package>
+            {
+                new Package { Name = "夸克网盘", PackageIdentifier = quarkKey }
+            };
+
+            UninstallableSelection selection = ExportProfiles.SplitUninstallable(candidates, wingetList);
+            Equal(0, selection.Keep.Count, "夸克网盘不再留在「需要手动重装」正文");
+            Equal(1, selection.Hidden.Count, "夸克网盘进了自动排除区");
+            Equal(ExcludeReason.Duplicate, ReasonOfExcluded(selection, quarkKey),
+                  "夸克网盘 → 清单已含（别名归一到 Alibaba.QuarkCloudDrive）");
+
+            // 反向边界：清单里没有夸克时，不能凭「网盘」二字或别名表本身猜重复。
+            UninstallableSelection withoutQuark =
+                ExportProfiles.SplitUninstallable(candidates, new List<Package>());
+            True(withoutQuark.Keep.Count == 1
+                 && ReasonOfExcluded(withoutQuark, quarkKey) == ExcludeReason.None,
+                 "清单无夸克网盘时仍保留、原因为 None（别名表只在有清单包时生效）");
+        }
+
+        /// <summary>
+        /// T68 附加产物归主（第五类排除）：Office 三项 + VS 字体包判 Satellite，
+        /// 五个主程序留在正文。锚点一律取 <see cref="ExportProfiles.SplitUninstallable"/>
+        /// 的结构化结果（按包键取原因），不在 HTML 文本里对软件名做 IndexOf 假锚。
+        /// <para>
+        /// 误杀边界：① 主程序名含 microsoft 365 / visual studio 不命中精确特征；
+        /// ② 独立工具 Office Toolbox Pro 无特征也无宿主；③ 只有 actionsserver 无宿主时保留；
+        /// ④ 两个孤立 Office 附加产物不得互相当宿主；⑤ aimgr 名字含 microsoft 365 但自身是
+        /// 附加产物，不得冒充宿主；⑥ 宿主侧已去掉裸 office / vs，仅含宽词的无关包不是宿主。
+        /// </para>
+        /// </summary>
+        private static void CaseSatelliteOfHost()
+        {
+            const string deepSeekKey = @"msix\chat.deepseek.com-a7e55cb8_1.0.0.0_neutral__w2jz3x6ee1x0m";
+            const string office365Key = @"arp\machine\x64\o365proplusretail - zh-cn";
+            const string vsInstallerKey = @"arp\machine\x64\{6f320b93-ee3c-4826-85e0-adf79f8d4c61}";
+            const string vsBuildKey = @"arp\machine\x86\37f690cd";
+            const string ldPlayerKey = @"arp\machine\x86\leidian14";
+            const string actionsKey = @"msix\microsoft.office.actionsserver_16.0.20527.20192_neutral__8wekyb3d8bbwe";
+            const string pushKey = @"msix\microsoft.officepushnotificationutility_16.0.20527.20192_neutral__8wekyb3d8bbwe";
+            const string aiMgrKey = @"msix\aimgr_0.20.63.0_x64__8wekyb3d8bbwe";
+            const string fontsKey = @"arp\machine\x86\{1851460e-0e63-4117-b5ba-25a2f045801b}";
+            const string toolboxKey = @"arp\machine\x64\{11111111-2222-3333-4444-555555555555}";
+            const string officeTemplateKey = @"arp\machine\x64\{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}";
+            const string vsTemplateKey = @"arp\machine\x64\{bbbbbbbb-cccc-dddd-eeee-ffffffffffff}";
+
+            // 真实快照形状：主程序与附加产物都是非可重装包，同批传入（all 含全部包）。
+            var batch = new List<Package>
+            {
+                new Package { Name = "DeepSeek", PackageIdentifier = deepSeekKey, IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                new Package { Name = "Microsoft 365 企业应用版 - zh-cn", PackageIdentifier = office365Key, IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                new Package { Name = "Microsoft Visual Studio Installer", PackageIdentifier = vsInstallerKey, IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                new Package { Name = "Visual Studio 生成工具 2022", PackageIdentifier = vsBuildKey, IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                new Package { Name = "雷电模拟器14", PackageIdentifier = ldPlayerKey, IdKind = WingetManagerWpf.Models.IdKind.Registry },
+                new Package { Name = "Microsoft.Office.ActionsServer", PackageIdentifier = actionsKey, IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                new Package { Name = "OfficePushNotificationsUtility", PackageIdentifier = pushKey, IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                new Package { Name = "Local AI Manager for Microsoft 365", PackageIdentifier = aiMgrKey, IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                new Package { Name = "vs_CoreEditorFonts", PackageIdentifier = fontsKey, IdKind = WingetManagerWpf.Models.IdKind.Registry }
+            };
+
+            UninstallableSelection selection = ExportProfiles.SplitUninstallable(batch, batch);
+            Equal(5, selection.Keep.Count, "五个主程序仍在正文");
+            Equal(4, selection.Hidden.Count, "四个附属组件进了排除区");
+            Equal(ExcludeReason.Satellite, ReasonOfExcluded(selection, actionsKey),
+                  "Microsoft.Office.ActionsServer → 附属组件（Office 家族）");
+            Equal(ExcludeReason.Satellite, ReasonOfExcluded(selection, pushKey),
+                  "OfficePushNotificationsUtility → 附属组件（Office 家族）");
+            Equal(ExcludeReason.Satellite, ReasonOfExcluded(selection, aiMgrKey),
+                  "Local AI Manager for Microsoft 365 → 附属组件（aimgr 特征）");
+            Equal(ExcludeReason.Satellite, ReasonOfExcluded(selection, fontsKey),
+                  "vs_CoreEditorFonts → 附属组件（VS 家族）");
+
+            True(InKeep(selection, deepSeekKey), "DeepSeek 仍在正文");
+            True(InKeep(selection, office365Key), "Microsoft 365 企业应用版仍在正文（Office 宿主）");
+            True(InKeep(selection, vsInstallerKey), "Microsoft Visual Studio Installer 仍在正文");
+            True(InKeep(selection, vsBuildKey), "Visual Studio 生成工具 2022 仍在正文（VS 宿主）");
+            True(InKeep(selection, ldPlayerKey), "雷电模拟器14 仍在正文");
+            Equal(4, selection.CountOf(ExcludeReason.Satellite), "新增第五类分项：附属组件计 4 项");
+
+            string html = ExportProfiles.BuildUninstallableHtml(batch, batch);
+            True(html.Contains("<summary>已自动隐藏 4 项（附属组件 4），点击展开</summary>"),
+                 "折叠块按新增原因计数（整元素锚定）");
+            Equal(5, CountOccurrences(html, "class=\"item\""), "正文只剩五个主程序");
+
+            // 边界① 主程序名含家族关键词（microsoft 365 / visual studio）也不会命中精确特征
+            True(ReasonOfExcluded(selection, office365Key) == ExcludeReason.None
+                 && ReasonOfExcluded(selection, vsInstallerKey) == ExcludeReason.None
+                 && ReasonOfExcluded(selection, vsBuildKey) == ExcludeReason.None,
+                 "主程序本身不会被判成附属组件");
+
+            // 边界② 独立工具：名字含 office（家族关键词），但没有附加产物特征、也没有宿主
+            var toolboxBatch = new List<Package>
+            {
+                new Package { Name = "Office Toolbox Pro", PackageIdentifier = toolboxKey }
+            };
+            UninstallableSelection toolboxSelection = ExportProfiles.SplitUninstallable(toolboxBatch, toolboxBatch);
+            True(toolboxSelection.Keep.Count == 1
+                 && ReasonOfExcluded(toolboxSelection, toolboxKey) == ExcludeReason.None,
+                 "独立工具 Office Toolbox Pro（无精确特征、无宿主）→ Keep/None");
+
+            // 边界③ 宿主不在同批：只有 actionsserver，没有任何 Microsoft 365 / office 包
+            var orphanBatch = new List<Package>
+            {
+                new Package { Name = "Microsoft.Office.ActionsServer", PackageIdentifier = actionsKey,
+                              IdKind = WingetManagerWpf.Models.IdKind.Msix }
+            };
+            UninstallableSelection orphanSelection = ExportProfiles.SplitUninstallable(orphanBatch, orphanBatch);
+            True(orphanSelection.Keep.Count == 1
+                 && ReasonOfExcluded(orphanSelection, actionsKey) == ExcludeReason.None,
+                 "宿主 Microsoft 365 不存在时保守保留 actionsserver（不误杀孤立组件）");
+
+            // 边界④ 两个孤立 Office 附加产物成批：删除真实主程序后不得互相当宿主
+            var isolatedBatch = new List<Package>
+            {
+                new Package { Name = "Microsoft.Office.ActionsServer", PackageIdentifier = actionsKey,
+                              IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                new Package { Name = "OfficePushNotificationsUtility", PackageIdentifier = pushKey,
+                              IdKind = WingetManagerWpf.Models.IdKind.Msix }
+            };
+            UninstallableSelection isolatedSelection = ExportProfiles.SplitUninstallable(isolatedBatch, isolatedBatch);
+            Equal(2, isolatedSelection.Keep.Count, "孤立 actionserver + push 两项都留在正文");
+            True(ReasonOfExcluded(isolatedSelection, actionsKey) == ExcludeReason.None
+                 && ReasonOfExcluded(isolatedSelection, pushKey) == ExcludeReason.None,
+                 "孤立 Office 两项原因均为 None（不得互相当宿主）");
+
+            // 边界⑤ 候选自身若也是附加产物就不能当宿主：aimgr 名字里带 microsoft 365，
+            // 收紧前它会给 actionserver 冒充宿主；feature-skip 后两者都留在正文。
+            var fakeHostBatch = new List<Package>
+            {
+                new Package { Name = "Microsoft.Office.ActionsServer", PackageIdentifier = actionsKey,
+                              IdKind = WingetManagerWpf.Models.IdKind.Msix },
+                new Package { Name = "Local AI Manager for Microsoft 365", PackageIdentifier = aiMgrKey,
+                              IdKind = WingetManagerWpf.Models.IdKind.Msix }
+            };
+            UninstallableSelection fakeHostSelection = ExportProfiles.SplitUninstallable(fakeHostBatch, fakeHostBatch);
+            True(fakeHostSelection.Keep.Count == 2
+                 && ReasonOfExcluded(fakeHostSelection, actionsKey) == ExcludeReason.None,
+                 "aimgr 虽含 microsoft 365 但自身是附属组件，不得给 actionserver 当宿主");
+
+            // 边界⑥ 宿主侧已去掉裸 office / vs：仅名字含宽词的无关包不是宿主
+            var bareOfficeBatch = new List<Package>
+            {
+                new Package { Name = "Local AI Manager for Microsoft 365", PackageIdentifier = aiMgrKey },
+                new Package { Name = "Microsoft Office 模板库", PackageIdentifier = officeTemplateKey }
+            };
+            UninstallableSelection bareOfficeSelection = ExportProfiles.SplitUninstallable(bareOfficeBatch, bareOfficeBatch);
+            True(bareOfficeSelection.Keep.Count == 2
+                 && ReasonOfExcluded(bareOfficeSelection, aiMgrKey) == ExcludeReason.None,
+                 "仅名字含裸 office 的模板库不能当 aimgr 的宿主");
+
+            var bareVsBatch = new List<Package>
+            {
+                new Package { Name = "vs_CoreEditorFonts", PackageIdentifier = fontsKey },
+                new Package { Name = "VS 模板库", PackageIdentifier = vsTemplateKey }
+            };
+            UninstallableSelection bareVsSelection = ExportProfiles.SplitUninstallable(bareVsBatch, bareVsBatch);
+            True(bareVsSelection.Keep.Count == 2
+                 && ReasonOfExcluded(bareVsSelection, fontsKey) == ExcludeReason.None,
+                 "仅名字含裸 vs 的模板库不能当字体包的宿主");
+        }
+
+        /// <summary>按包键判断某包是否留在正文；找不到就是没留住，让断言显式失败。</summary>
+        private static bool InKeep(UninstallableSelection selection, string key)
+        {
+            for (int i = 0; i < selection.Keep.Count; i++)
+            {
+                if (string.Equals(selection.Keep[i].PackageIdentifier ?? string.Empty, key, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>按包键从排除结果取原因；找不到时返回 None，让断言显式失败而不是空跑。</summary>
+        private static ExcludeReason ReasonOfExcluded(UninstallableSelection selection, string key)
+        {
+            for (int i = 0; i < selection.Hidden.Count; i++)
+            {
+                Package package = selection.Hidden[i].Package;
+                if (string.Equals(package.PackageIdentifier ?? string.Empty, key, StringComparison.Ordinal))
+                {
+                    return selection.Hidden[i].Reason;
+                }
+            }
+
+            return ExcludeReason.None;
         }
 
         /// <summary>原版 fsio.py:17 atomic_write_text：覆盖写、失败清理、无临时文件残留。</summary>
@@ -2487,7 +2787,7 @@ namespace WingetManagerWpf.SelfTest
         /// <para>
         /// ⓘ ─ □ ✕ ❐ 这类字符在字体里大小、粗细、基线参差，❐ 还常缺字；
         /// 矢量描边才谈得上「精致」。本用例锁三件事：
-        /// ① Styles.xaml 定义了全部五个字形资源；
+        /// ① Styles.xaml 定义了全部四个字形资源（Info 随标题栏 ⓘ 一起移除）；
         /// ② 主窗口与三个对话框的按钮全部改用 ContentTemplate，XAML 里不再出现
         ///    <c>Content="□"</c> 这类字体字符写法；
         /// ③ 最大化/还原图标的切换走 FindResource("Glyph.Window.Restore"/"...Maximize")。
@@ -2506,7 +2806,7 @@ namespace WingetManagerWpf.SelfTest
                 "WingetManagerWpf", "Theme", "Styles.xaml"), Encoding.UTF8);
             foreach (string glyph in new[]
                      {
-                         "Glyph.Window.Info", "Glyph.Window.Minimize", "Glyph.Window.Maximize",
+                         "Glyph.Window.Minimize", "Glyph.Window.Maximize",
                          "Glyph.Window.Restore", "Glyph.Window.Close"
                      })
             {
@@ -2518,7 +2818,7 @@ namespace WingetManagerWpf.SelfTest
                 "WingetManagerWpf", "Views", "MainWindow.xaml"), Encoding.UTF8);
             True(main.IndexOf("Glyph.Window.Maximize", StringComparison.Ordinal) >= 0
                  && main.IndexOf("Glyph.Window.Close", StringComparison.Ordinal) >= 0,
-                 "MainWindow.xaml 四个窗口按钮全部用矢量字形");
+                 "MainWindow.xaml 三个窗口按钮全部用矢量字形");
             True(main.IndexOf("Content=\"\u25A1\"", StringComparison.Ordinal) < 0
                  && main.IndexOf("Content=\"\u2715\"", StringComparison.Ordinal) < 0
                  && main.IndexOf("Content=\"\u24D8\"", StringComparison.Ordinal) < 0,
@@ -2692,6 +2992,261 @@ namespace WingetManagerWpf.SelfTest
             }
         }
 
+        /// <summary>
+        /// T69：C# 导出规则表 ↔ Python 重建脚本规则表必须逐条一致。
+        /// <para>
+        /// 背景：<c>WingetManagerWpf/Services/ExportProfiles.cs</c>（app 内导出）与
+        /// <c>tools/rebuild_uninstallable_html.py</c>（重新生成待装清单的离线脚本）各存一份
+        /// 「运行库 / 系统自带 / 驱动 / 服务助手 / msix 前缀 / 别名」关键词表。两边漂移的后果
+        /// 不是崩溃，而是**同一个包在 app 里被排除、在重建出来的 HTML 里又出现**——这种不一致
+        /// 只有人工比对才可能发现，所以在这里用反射读 C# 私有表、按文法解析 Python 侧，逐条锁死。
+        /// </para>
+        /// <para>
+        /// 覆盖范围：6 张字符串表 + <c>NameAliases</c>。不覆盖 <c>SATELLITE_HOST_RULES</c>——
+        /// 那张表由脚本自己的 <c>cs_satellite_rules()</c> 在每次运行时与 C# 源码比对（<c>--check</c> 同一条路），
+        /// 再在 C# 侧解析三层嵌套元组只会得到一份更难维护的重复实现。
+        /// </para>
+        /// <para>
+        /// 这里依赖源码文本，所以两处改法约束：Python 侧的表必须是
+        /// <c>NAME = [...]</c> / <c>(...)</c> / <c>{...}</c> 一行开头的写法（现有格式就是这样），
+        /// 注释里的引号会被跳过（只解析配对的括号区间内的字符串字面量）。
+        /// </para>
+        /// </summary>
+        private static void CaseRuleTablesInSync()
+        {
+            string root = FindRepoRoot();
+            True(root != null, "定位到仓库根");
+            if (root == null)
+            {
+                return;
+            }
+
+            string pyPath = Path.Combine(root, "tools", "rebuild_uninstallable_html.py");
+            True(File.Exists(pyPath), "定位到 tools/rebuild_uninstallable_html.py");
+            if (!File.Exists(pyPath))
+            {
+                return;
+            }
+
+            string py = File.ReadAllText(pyPath, Encoding.UTF8);
+
+            CompareHintTable(py, "RuntimeHints", "RUNTIME_HINTS", "运行库关键词");
+            CompareHintTable(py, "BuiltinHints", "BUILTIN_HINTS", "系统自带关键词");
+            CompareHintTable(py, "BuiltinMsixPrefixes", "BUILTIN_MSIX_PREFIXES", "系统自带 msix 前缀");
+            CompareHintTable(py, "DriverHints", "DRIVER_HINTS", "驱动关键词");
+            CompareHintTable(py, "SatelliteHints", "SATELLITE_HINTS", "服务/助手关键词");
+            CompareHintTable(py, "GenericIdSegments", "GENERIC_SEGMENTS", "标识符无意义段");
+
+            // 别名表：Python 侧是 {"k": "v", ...}，解析出来是 [k1,v1,k2,v2,...] 的扁平静态序列
+            Dictionary<string, string> aliases = PrivateStringDictionary("NameAliases");
+            True(aliases != null, "ExportProfiles.NameAliases 可读（反射）");
+            List<string> pyAliases = PyStringSequence(py, "NAME_ALIASES");
+            True(pyAliases != null, "NAME_ALIASES 在脚本里可解析");
+            if (aliases != null && pyAliases != null)
+            {
+                Equal(aliases.Count, pyAliases.Count / 2, "别名表 key/value 成对且条数一致");
+                for (int i = 0; i + 1 < pyAliases.Count; i += 2)
+                {
+                    string key = pyAliases[i];
+                    string value = pyAliases[i + 1];
+                    string actual;
+                    bool hit = aliases.TryGetValue(key, out actual);
+                    True(hit && string.Equals(actual, value, StringComparison.Ordinal),
+                         "别名 " + key + " → " + value
+                         + (hit ? "（C# 里是 " + actual + "）" : "（C# 里没有这个 key）"));
+                }
+            }
+        }
+
+        /// <summary>比对一张关键词表：C# 私有静态 string[] ↔ Python 侧的同名列表（逐条、按顺序）。</summary>
+        private static void CompareHintTable(string pyText, string csField, string pyName, string label)
+        {
+            string[] cs = PrivateStringArray(csField);
+            True(cs != null, "ExportProfiles." + csField + " 可读（反射）");
+            if (cs == null)
+            {
+                return;
+            }
+
+            List<string> py = PyStringSequence(pyText, pyName);
+            True(py != null, pyName + " 在脚本里可解析");
+            if (py == null)
+            {
+                return;
+            }
+
+            Equal(cs.Length, py.Count, label + " 条数一致");
+
+            int diff = -1;
+            int count = Math.Min(cs.Length, py.Count);
+            for (int i = 0; i < count; i++)
+            {
+                if (!string.Equals(cs[i], py[i], StringComparison.Ordinal))
+                {
+                    diff = i;
+                    break;
+                }
+            }
+
+            string detail = diff < 0
+                ? string.Empty
+                : "（第 " + diff + " 条 C#=[" + cs[diff] + "] PY=[" + py[diff] + "]）";
+            True(diff < 0 && cs.Length == py.Count, label + " 逐条一致" + detail);
+        }
+
+        /// <summary>
+        /// T70：导出初始路径必须真的读回「上次导出路径」，而不是每次都用默认导出目录。
+        /// <para>
+        /// 终审发现的缺口：<c>settings.ExportPath</c> 导出后写盘、启动时读进 <see cref="AppSettings"/>，
+        /// 但**从来没被读过**——导出对话框永远拿 <c>AppPaths.DefaultExportPath()</c> 当初始值，
+        /// 于是「记住上次路径」（PRD P0-F.2）名存实亡，注释里那句「下次打开默认用它」是假话。
+        /// 这类断链不会抛异常、不会报错，只能靠源码断言兜住（同 T41 / T42 的理由）。
+        /// </para>
+        /// </summary>
+        private static void CaseExportPathRemembered()
+        {
+            string root = FindRepoRoot();
+            True(root != null, "定位到仓库根");
+            if (root == null)
+            {
+                return;
+            }
+
+            string main = File.ReadAllText(Path.Combine(root,
+                "WingetManagerWpf", "Views", "MainWindow.xaml.cs"), Encoding.UTF8);
+
+            True(main.IndexOf("private string ResolveExportInitialPath()", StringComparison.Ordinal) >= 0,
+                 "MainWindow 有 ResolveExportInitialPath（唯一入口）");
+            True(main.IndexOf("_settings != null ? _settings.ExportPath : null", StringComparison.Ordinal) >= 0,
+                 "该入口真的读 settings.ExportPath");
+            True(main.IndexOf("string initialPath = ResolveExportInitialPath();", StringComparison.Ordinal) >= 0,
+                 "导出对话框的初始值走记忆路径");
+            True(main.IndexOf("_exportPathCache = ResolveExportInitialPath();", StringComparison.Ordinal) >= 0,
+                 "页面快照的导出路径也走记忆路径");
+            True(main.IndexOf("_exportPathCache = null;", StringComparison.Ordinal) >= 0,
+                 "导出成功后清缓存（否则界面停在旧路径）");
+
+            string dialog = File.ReadAllText(Path.Combine(root,
+                "WingetManagerWpf", "Views", "ExportDialog.xaml.cs"), Encoding.UTF8);
+            True(dialog.IndexOf("SafeFileExists(result.JsonPath)", StringComparison.Ordinal) >= 0,
+                 "只有清单确实落盘才写回 ExportPath（不记一个不存在的文件）");
+            True(dialog.IndexOf("_settings.ExportPath = result.JsonPath;", StringComparison.Ordinal) >= 0,
+                 "写回动作本身仍在");
+        }
+
+        /// <summary>反射读 ExportProfiles 的私有静态 string[] 字段（找不到返回 null，由断言报错）。</summary>
+        private static string[] PrivateStringArray(string fieldName)
+        {
+            FieldInfo info = typeof(ExportProfiles).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static);
+            return info == null ? null : info.GetValue(null) as string[];
+        }
+
+        /// <summary>反射读 ExportProfiles 的私有静态 Dictionary&lt;string,string&gt; 字段。</summary>
+        private static Dictionary<string, string> PrivateStringDictionary(string fieldName)
+        {
+            FieldInfo info = typeof(ExportProfiles).GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static);
+            return info == null ? null : info.GetValue(null) as Dictionary<string, string>;
+        }
+
+        /// <summary>
+        /// 从 Python 源码里取出 <c>NAME = [...]</c> / <c>(...)</c> / <c>{...}</c> 区间内的
+        /// 全部字符串字面量（按出现顺序，含义交给调用方解释）。
+        /// <para>
+        /// 为什么不用正则粗暴抓引号：区间内含中文注释，注释里的括号会提前截断区间；
+        /// 这里显式跳过 <c>#</c> 到行尾的部分，并处理 <c>\\</c> / <c>\"</c> 两种转义
+        /// （msix 前缀用 <c>"msix\\microsoft.windows"</c> 的写法，值里要还原成单反斜杠）。
+        /// </para>
+        /// </summary>
+        private static List<string> PyStringSequence(string text, string name)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(name))
+            {
+                return null;
+            }
+
+            int at = text.IndexOf(name + " = ", StringComparison.Ordinal);
+            if (at < 0)
+            {
+                return null;
+            }
+
+            int open = at + name.Length + 3;
+            if (open >= text.Length)
+            {
+                return null;
+            }
+
+            char opener = text[open];
+            char closer = opener == '[' ? ']' : (opener == '(' ? ')' : (opener == '{' ? '}' : '\0'));
+            if (closer == '\0')
+            {
+                return null;
+            }
+
+            var values = new List<string>();
+            int i = open + 1;
+            while (i < text.Length)
+            {
+                char c = text[i];
+
+                if (c == '#')
+                {
+                    while (i < text.Length && text[i] != '\n')
+                    {
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                if (c == '"')
+                {
+                    var sb = new StringBuilder();
+                    i++;
+                    while (i < text.Length && text[i] != '"')
+                    {
+                        if (text[i] == '\\' && i + 1 < text.Length)
+                        {
+                            i++;
+                            char esc = text[i];
+                            if (esc == 'n')
+                            {
+                                sb.Append('\n');
+                            }
+                            else if (esc == 't')
+                            {
+                                sb.Append('\t');
+                            }
+                            else
+                            {
+                                sb.Append(esc);
+                            }
+                        }
+                        else
+                        {
+                            sb.Append(text[i]);
+                        }
+
+                        i++;
+                    }
+
+                    i++; // 越过收尾引号
+                    values.Add(sb.ToString());
+                    continue;
+                }
+
+                if (c == closer)
+                {
+                    return values;
+                }
+
+                i++;
+            }
+
+            // 没找到收尾符号：区间没闭合，按「解析失败」处理（宁可比对不上也不要静默通过）
+            return null;
+        }
+
         /// <summary>子串出现次数（静态哨兵用来数「有几处调用」）。</summary>
         private static int CountOf(string text, string needle)
         {
@@ -2811,6 +3366,54 @@ namespace WingetManagerWpf.SelfTest
             True(Directory.Exists(blocked), "失败目标仍是原目录、未被破坏");
             True(Directory.GetFiles(dir, "*.tmp").Length == 0, "无 .tmp 残留");
             Equal(0, result.Files.Count, "失败后 Files 清空");
+        }
+
+        /// <summary>
+        /// T55b：commit 在「已存在且被独占打开」的目标上失败时，**失败的那个文件本身**也要进回滚。
+        /// <para>
+        /// 为什么单开一条：Commit 的兜底是 FallbackCopy（<c>File.Copy(tmp, target, true)</c>，
+        /// 先截断再写），它在截断之后才失败（磁盘满 / IO 错误 / 目标中途变只读）时，那个目标
+        /// 既不在 committed 里（committed 只在成功后自增），也不是「完全没动过」。
+        /// 只回滚 <c>i &lt; committed</c> 会把它留在半截状态，却回报
+        /// <see cref="ExportOutcome.CommitFailedRolledBack"/>（「已全部恢复」）——数据丢失 + 谎报。
+        /// </para>
+        /// <para>
+        /// 制造方式：用 <c>FileShare.Read</c> 独占打开目标 —— prepare 阶段读旧字节、写临时文件都能过，
+        /// commit 阶段写目标一律被拒（Replace 与 Copy 都要写）。断言终态是**如实的**
+        /// <see cref="ExportOutcome.RollbackFailed"/>，且两个文件的旧内容都完好（没被截成 0 字节）。
+        /// </para>
+        /// </summary>
+        private static void CaseExportCoordinatorFailingTargetRolledBack()
+        {
+            string dir = NewTempDir();
+            string first = Path.Combine(dir, "apps.json");
+            string locked = Path.Combine(dir, "恢复-apps.bat");
+            File.WriteAllBytes(first, Encoding.UTF8.GetBytes("OLD-FIRST"));
+            File.WriteAllBytes(locked, Encoding.UTF8.GetBytes("OLD-LOCKED"));
+
+            var artifacts = new List<ExportArtifact>
+            {
+                new ExportArtifact(first, Encoding.UTF8.GetBytes("NEW-FIRST")),
+                new ExportArtifact(locked, Encoding.UTF8.GetBytes("NEW-LOCKED"))
+            };
+
+            ExportResult result;
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                result = new ExportCoordinator().WriteTransactional(artifacts);
+            }
+
+            Equal(ExportOutcome.RollbackFailed, result.Outcome,
+                "回不动时如实报 RollbackFailed（不再谎称已全部恢复）");
+            Equal(1, result.RollbackFailures.Count, "失败清单里只有那个被独占的目标");
+            True(result.RollbackFailures[0].IndexOf("恢复-apps.bat", StringComparison.Ordinal) >= 0,
+                 "失败清单指出具体文件");
+            Equal("OLD-FIRST", File.ReadAllText(first), "已提交的第一个文件被写回原字节");
+            Equal("OLD-LOCKED", File.ReadAllText(locked), "失败目标没有被截断（旧内容完好）");
+            True(File.Exists(locked + ".bak")
+                 && File.ReadAllText(locked + ".bak") == "OLD-LOCKED",
+                 "兜底覆盖确实走了 FallbackCopy（.bak 里是覆盖前的旧内容）");
+            True(Directory.GetFiles(dir, "*.tmp").Length == 0, "无 .tmp 残留");
         }
 
         /// <summary>T56：prepare 阶段失败 → StagingFailed，目标一个都没动、无 .tmp 残留。</summary>
