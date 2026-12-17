@@ -7,7 +7,7 @@
 >
 > 📍 **所在分支**：`wpf-rewrite`，本仓库唯一分支，也是默认分支。原 Python/PySide 版（`master`）与 WinUI 3 重写线（`winui3-rewrite`）已移除；如需追溯历史实现，可从 Git 提交记录查找。
 
-- 版本：2.19.1（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧独立递增：第二位用于整轮界面重构，第三位用于常规修订）
+- 版本：2.19.2（基线对齐原版 `core/version.py` 的 2.18.0，此后 WPF 侧独立递增：第二位用于整轮界面重构，第三位用于常规修订）
 - 界面语言：中文
 - 零 NuGet 依赖：只用 .NET Framework 4.8 自带程序集
 - 不想自己编译？直接下 exe：[**WPF 版发布页**](https://github.com/Sword6988/winget-manager/releases?q=wpf)
@@ -173,7 +173,7 @@ Python 版的数据仍然互通。
 |---|---|---|
 | `apps.json` | UTF-8 **无 BOM**、2 空格缩进、LF | winget import 标准清单（主产物） |
 | `恢复-apps.bat` | **GBK + CRLF**（cmd 代码页 936） | 双击即恢复：先做环境准备**两步**（先把 winget 自身升到最新稳定版 `winget upgrade --id Microsoft.AppInstaller` → 再 `winget upgrade --all`），再执行 `winget import -i`。升级阶段**跳过 `ClashVergeRev.ClashVergeRev`**（代理软件，升级会短暂断网、连带后面的安装全失败），导入阶段它也**排在最后一个**。`upgrade --all` 升的是整机所有软件，脚本会先要求输入 `Y` 确认（回车跳过）；winget 低于 1.6（无 `pin` 子命令）或临时包钉失败时，该步**整步跳过**——钉不住就硬升等于把代理升断；`import` 失败会明确提示并以非零码退出，不再打印「执行结束」。脚本自带 `setlocal`、三条出口都还原进入时的代码页；管理员判定用 `fltmc` + `net session` 双信号（Server 服务被停也不会误报）；winget 自身升级**刻意排在 `--all` 之前**——批量升级跑到 winget 自身那一步会整体中止（winget-cli #4283），后面的软件就都升不了；该步失败常是 `0x80073d02`「包正在使用」而其实已经装上（winget-cli #3377），故只提示、不中断 |
-| `无法自动重装清单-apps.html` | UTF-8 **无 BOM**、CRLF、单文件 | 可勾选的待办页：只列**真正要手动装**的，进度自动保存，每项可一键搜官网。**运行库、系统自带、驱动、以及清单里已能自动装回来的同一个软件会自动排除**——它们收在页面里的一个折叠块中（带条数与分类计数、逐条标原因），不静默消失 |
+| `无法自动重装清单-apps.txt` | UTF-8 **带 BOM**、CRLF | 纯文本清单，记事本直接打开。**列出全部非可重装包，一项不删**，只分两区展示：前区「建议手动安装」连续编号；后区「大概率不用手动装」按 运行库 / 系统自带 / 驱动 / 清单已含 / 附属组件 分小组并带原因说明，仅供核对、防止误判。每项为 `名称  v版本  [类型]` |
 
 `apps.json` 结构（`Sources` 按源名字典序排列，所以 msstore 在 winget 前面）：
 

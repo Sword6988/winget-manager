@@ -38,7 +38,7 @@
 | 5 | 折叠分组 + 吸顶分组头 + 46px 固定行高 | **`ScrollViewer` + `ItemsControl(StackPanel)` 非虚拟化**，理由见 §1.2 |
 | 6 | 无边框圆角窗口 | `WindowStyle=None` + `WindowChrome(CaptionHeight=0, ResizeBorderThickness=7, GlassFrameThickness=0)`，**不启用 `AllowsTransparency`**（黑边/DWM 性能风险），圆角由内层 `Border` 近似 |
 | 7 | 零 NuGet 下的 JSON | **自写轻量 `MiniJson`**（约 250 行：`JsonValue` 树 + Writer + Reader），不用 `DataContractJsonSerializer`（键序/缩进不可控）、不用 `JavaScriptSerializer`（转义与日期怪癖） |
-| 8 | 三产物编码差异 | `apps.json` = UTF-8 **无 BOM**、2 空格缩进、键序固定；`恢复-*.bat` = **GBK + CRLF**；`无法自动重装清单-*.html` = **UTF-8 无 BOM + CRLF**（编码靠 `meta charset` 声明）。GBK 编码必须用 `EncoderFallback.ExceptionFallback` 才能抛异常（默认会静默替换成 `?`） |
+| 8 | 三产物编码差异 | `apps.json` = UTF-8 **无 BOM**、2 空格缩进、键序固定；`恢复-*.bat` = **GBK + CRLF**；`无法自动重装清单-*.txt` = **UTF-8 带 BOM + CRLF**（记事本双击中文不乱码）。GBK 编码必须用 `EncoderFallback.ExceptionFallback` 才能抛异常（默认会静默替换成 `?`） |
 
 ### 1.2 为什么是 StackPanel 而不是 ListBox/虚拟化面板
 
@@ -138,13 +138,13 @@
 | `WingetManagerWpf/app.manifest` | DPI 感知（PerMonitorV2）+ `requestedExecutionLevel=asInvoker` + 支持 Win10/11 `compatibility` |
 | `WingetManagerWpf/App.xaml` | 合并 `Theme/Tokens.xaml` + `Theme/Styles.xaml`；无 `StartupUri`（用代码启动） |
 | `WingetManagerWpf/App.xaml.cs` | 单实例 Mutex + 命名管道激活、全局异常兜底、日志初始化、`Main()` 编排 |
-| `WingetManagerWpf/AssemblyInfo.cs` | `AssemblyVersion/FileVersion = 2.19.1.0`（与 `Core/AppVersion.cs` 同步） |
+| `WingetManagerWpf/AssemblyInfo.cs` | `AssemblyVersion/FileVersion = 2.19.2.0`（与 `Core/AppVersion.cs` 同步） |
 
 ### 2.2 `Core/`（无 UI 依赖）
 
 | 文件 | 职责 |
 |---|---|
-| `Core/AppVersion.cs` ★ | `public const string Version = "2.19.1"`（单一来源，关于框/日志/诊断都用它） |
+| `Core/AppVersion.cs` ★ | `public const string Version = "2.19.2"`（单一来源，关于框/日志/诊断都用它） |
 | `Core/AppPaths.cs` ★ | `%LOCALAPPDATA%\WingetManager` 下 `selection.json` / `metadata-cache.json` / `settings.json` / `logs\app.log`；导出默认路径 = **exe 目录\Export\**（自动建目录，建不出才回退 `D:\apps.json` → 文档 → 用户目录） |
 | `Core/AppConfig.cs` ★ | 读 `WPM_WINGET_EXE` / `WPM_COMMAND_TIMEOUT`(10~3600,180) / `WPM_CACHE_TTL`(0~3600,60) / `WPM_META_TTL_DAYS`(0~3650,90)；`FindWinget()`（env → `PATH` → `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`）；**探测失败不抛到顶层**，记 `WingetError` 供引导 |
 | `Core/AppException.cs` ★ | `AppException` + `ConfigInvalidException` / `WingetNotFoundException` / `WingetCommandFailedException` / `ScanCancelledException` / `BadRequestException`；每个带 `UserMessage`（中文可读） |
@@ -204,7 +204,7 @@
 | `Views/MainWindow.xaml.cs` | 实现 `IMainShell`；窗口拖动/最大化/窄窗适配；绑定快捷键；右键菜单；吸顶头 `ScrollChanged`；**日志文件入口**（`OpenLogFile`，状态条点击 / 徽章 / `Ctrl+L` / ⋯ 菜单四处共用） |
 | `Views/ListPresenter.cs` | 由「可见分组数据」命令式构建/更新 `GroupSectionControl` + `PackageRowControl`，维护 `RowIndex`（key → 行控件）与组位置表（吸顶用） |
 | `Views/ExportDialog.xaml(.cs)` | 560px 两页对话框：表单页（路径/更改…/覆盖提示/msstore 提示/主按钮）+ 成功页（✓/文件清单/双提示/打开文件夹/关闭） |
-| `Views/AboutDialog.xaml(.cs)` | 版本 2.19.1、复制诊断信息、打开数据文件夹 |
+| `Views/AboutDialog.xaml(.cs)` | 版本 2.19.2、复制诊断信息、打开数据文件夹 |
 | `Views/WingetGuideDialog.xaml(.cs)` | 三按钮引导（打开应用商店 / 复制下载地址 / 知道了）—— `MessageBox` 无法三按钮自定义，必须自建 |
 
 ### 2.7 `Controls/`
@@ -330,7 +330,7 @@ namespace WingetManagerWpf.Models
 ```csharp
 namespace WingetManagerWpf.Core
 {
-    public static class AppVersion { public const string Version = "2.19.1"; }
+    public static class AppVersion { public const string Version = "2.19.2"; }
 
     public static class AppPaths
     {
@@ -508,10 +508,13 @@ namespace WingetManagerWpf.Services
         /// <summary>恢复 bat 的 GBK 字节（CRLF、chcp 936、% 双写、仅取 basename）。GBK 无法表示 → BadRequestException。</summary>
         public static byte[] BuildRestoreBat(string jsonFileName, int count, int msStoreCount);
 
-        /// <summary>无法自动重装清单 HTML（调用方以 UTF-8 无 BOM 写盘）。传全部非可重装包。</summary>
+        /// <summary>旧版无法自动重装清单 HTML（仅自测保留；导出主路径已改用 BuildUninstallableTxt）。</summary>
         public static string BuildUninstallableHtml(IEnumerable<Package> packages);
 
-        /// <summary>三产物落盘：apps.json → 恢复-&lt;stem&gt;.bat → 无法自动重装清单-&lt;stem&gt;.html（后者仅当存在非可重装包）。</summary>
+        /// <summary>无法自动重装清单 TXT（UTF-8 带 BOM + CRLF）。列出全部非可重装包，分两区展示不筛选。</summary>
+        public static string BuildUninstallableTxt(IEnumerable<Package> packages);
+
+        /// <summary>三产物落盘：apps.json → 恢复-&lt;stem&gt;.bat → 无法自动重装清单-&lt;stem&gt;.txt（后者仅当存在非可重装包）。</summary>
         public static ExportResult WriteAll(string jsonPath,
                                             IEnumerable<Package> selected,
                                             IEnumerable<Package> allPackages,
@@ -775,9 +778,9 @@ sequenceDiagram
     EP->>EP: 2) BuildRestoreBat(stem, count=breakdown.Total, msstore)
     Note over EP: GBK 编码（ExceptionFallback）+ CRLF + chcp 936<br/>Path.GetFileName + % 双写
     EP->>AF: WriteAllBytesAtomic(恢复-{stem}.bat)
-    EP->>EP: 3) BuildUninstallableList(全部非可重装包)
-    Note over EP: 仅当存在非可重装包；单文件 HTML（UTF-8 无 BOM + CRLF）
-    EP->>AF: WriteTextAtomic(无法自动重装清单-{stem}.html)
+    EP->>EP: 3) BuildUninstallableTxt(全部非可重装包)
+    Note over EP: 仅当存在非可重装包；纯文本两区（UTF-8 带 BOM + CRLF）
+    EP->>AF: WriteTextAtomic(无法自动重装清单-{stem}.txt)
     EP-->>Dlg: ExportResult{Files, Breakdown, UninstallableCount}
 
     Dlg->>VM: settings.ExportPath = jsonPath; OnExportFinished(result)
@@ -1041,7 +1044,7 @@ Rebuild(keepScroll):
 #### T12 关于对话框 + 完整引导 + 日志另存
 - **源文件**：`Views/AboutDialog.xaml(.cs)`、`Views/WingetGuideDialog.xaml(.cs)`（若 T09 未完成则在此收口）、`Views/MainWindow.xaml.cs`（日志「保存…」）、`Core/Strings.cs`（诊断文案）
 - **关键行为**
-  - 关于框 560px：44×44 渐变图标 + 「Winget 软件管家」+ `版本 2.19.1`（取 `AppVersion.Version`，**单一来源**）+ 说明行 + 三按钮（复制诊断信息 / 打开数据文件夹 / 关闭）；
+  - 关于框 560px：44×44 渐变图标 + 「Winget 软件管家」+ `版本 2.19.2`（取 `AppVersion.Version`，**单一来源**）+ 说明行 + 三按钮（复制诊断信息 / 打开数据文件夹 / 关闭）；
   - 诊断信息内容：版本、winget 版本、OS 版本、架构、数据目录、勾选数、包数、日志尾部摘要（≥ 8 行）；
   - 「打开数据文件夹」→ `Process.Start("explorer.exe", AppPaths.DataDir)`；
   - 日志「保存…」→ `SaveFileDialog`（默认 `用户目录\winget-manager-yyyyMMdd-HHmm.log`）→ UTF-8 写盘 → flash「日志已保存：xxx.log」；空日志 → flash「日志还是空的」。
@@ -1256,7 +1259,7 @@ UI 行格式：`HH:mm:ss` + 两个空格 + 正文（`HH` 为 24 小时制，`Cul
 | `logs\app.log` | UTF-8 | 512KB × 2 轮转（`app.log` / `app.log.1`） |
 | `apps.json` | **UTF-8 无 BOM** | 见 §3.3 `BuildManifest` |
 | `恢复-*.bat` | **GBK / CRLF** | 见 T11 |
-| `无法自动重装清单-*.html` | **UTF-8 无 BOM / CRLF** | 见 T18（单文件，`meta charset` 声明编码） |
+| `无法自动重装清单-*.txt` | **UTF-8 带 BOM / CRLF** | 见 T18c（两区展示，不筛选） |
 
 ---
 
@@ -1302,7 +1305,7 @@ graph TD
 | 6 | 「无法自动重装清单」范围 | 用**全部非可重装包**（`allPackages.Where(!Reinstallable)`），不是勾选项；且该文件仅在集合非空时生成 |
 | 7 | 勾选读入 | 严格布尔：`true`（JSON bool）或字符串 ∈ `{1,true,yes,on}` 才算 True；`"false"`、`0`、`"0"` 一律 False；**禁止** `Convert.ToBoolean` / 任何 truthiness |
 | 8 | `metadata-cache` 的 `dep` | 必须是 JSON bool；字符串 `"true"` 视为未命中（原版 `isinstance(..., bool)` 语义）；`schema != 1` 或结构不符 → 空缓存重建；**条目默认 90 天过期**（`WPM_META_TTL_DAYS`，`0` 关闭过期），过期只在 `Get` 返回 null（重查一次），**不删条目、不改文件** |
-| 9 | BOM 差异 | JSON 与清单 HTML 一律 **UTF-8 无 BOM**（HTML 靠 `meta charset` 自述编码）；解析输入时仍要容忍 BOM（winget 自己的输出可能带） |
+| 9 | BOM 差异 | JSON 一律 **UTF-8 无 BOM**，无法自动重装清单 TXT 用 **UTF-8 带 BOM**（记事本双击中文不乱码）；解析输入时仍要容忍 BOM（winget 自己的输出可能带） |
 | 10 | 子进程输出解码 | **不要设 `StandardOutputEncoding`**（会锁定编码，破坏 `utf-8-sig` 优先顺序）；收集 `byte[]` 后统一走 `EncodedText.Decode` |
 | 11 | 管道死锁 | stdout/stderr 必须**并发**读，否则 winget 输出超 4KB 时双向阻塞，扫描永远不返回 |
 | 12 | .NET Framework 4.8 API 缺失 | 无 `Process.Kill(entireProcessTree)`、无 `WaitForExitAsync`、无 `System.Text.Json`、无 `Span<T>`、无 `ValueTask`、无 `string.Contains(char)` 重载、无 `IAsyncEnumerable`。用 `WaitForExit(ms)` 轮询 + `Kill()`；JSON 用自写 `MiniJson` |
