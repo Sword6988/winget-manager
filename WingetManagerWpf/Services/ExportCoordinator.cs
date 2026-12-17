@@ -8,7 +8,7 @@ using WingetManagerWpf.Models;
 namespace WingetManagerWpf.Services
 {
     /// <summary>
-    /// 一个待落盘产物：目标路径 + 已编码字节（json 文本 / GBK bat 字节 / UTF-8 html 文本都先编码好）。
+    /// 一个待落盘产物：目标路径 + 已编码字节（json 文本 / GBK bat 字节 / UTF-8 txt 文本都先编码好）。
     /// <para>
     /// 只描述「写什么、写到哪」，不关心怎么生成 —— 生成逻辑仍在
     /// <see cref="ExportProfiles"/>，由调用方（S4 的导出页）把结果转成 <see cref="ExportArtifact"/>。
@@ -33,7 +33,7 @@ namespace WingetManagerWpf.Services
     /// 多产物落盘事务（prepare → commit → rollback），**WPF-free**。
     /// <para>
     /// 与 <see cref="AtomicFile"/> 的分工：AtomicFile 保证**单文件**「要么旧、要么新」；
-    /// 本类保证**一组文件**要么全部提交、要么恢复成导出前状态 —— 因为 json / bat / html
+    /// 本类保证**一组文件**要么全部提交、要么恢复成导出前状态 —— 因为 json / bat / txt
     /// 是一个整体，写一半失败让用户拿到「新 json + 旧 bat」比整体回退更糟。
     /// </para>
     /// <para>

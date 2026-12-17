@@ -73,7 +73,7 @@ namespace WingetManagerWpf.Models
         /// <summary>
         /// 非致命失败的说明（每条一句中文，UI 直接逐条展示）。
         /// <para>
-        /// 为什么必须有它：派生文件（恢复脚本 / 待装页面）生成失败时清单本身是好的，
+        /// 为什么必须有它：派生文件（恢复脚本 / 待装清单）生成失败时清单本身是好的，
         /// 不能整次导出失败（否则用户连清单都没了）；但**也不能静默** ——
         /// 用户以为「双击 bat 就能一键恢复」，结果目录里根本没有 bat。
         /// 所以失败只记日志 + 往这里塞一条，由导出对话框原样显示。
@@ -86,7 +86,7 @@ namespace WingetManagerWpf.Models
         /// 并应把 <see cref="Warnings"/> 里的原因显示出来。
         /// <para>
         /// 与 <see cref="Warnings"/> 的分工：这里只回答「缺没缺」，具体原因在 Warnings 里
-        /// （一次导出可能同时缺 bat 和 html，两份原因都要能显示）。
+        /// （一次导出可能同时缺 bat 和 txt，两份原因都要能显示）。
         /// </para>
         /// </summary>
         public bool RestoreScriptMissing { get; set; }

@@ -69,6 +69,7 @@ namespace WingetManagerWpf.SelfTest
             RunCase("T17 BuildRestoreBat % 转义与防目录穿越（profiles.py:83 basename）", CaseRestoreBatEscape);
             RunCase("T18 BuildUninstallableHtml（单文件 HTML：统计/筛选/勾选 key/搜索/空集合）", CaseUninstallableList);
             RunCase("T18b HTML 清单分节、类型标签、转义与内部路径不外泄", CaseUninstallableListSections);
+            RunCase("T18c BuildUninstallableTxt（TXT：列出全部非可重装包、不做任何筛选）", CaseUninstallableTxtNoFilter);
 
             // ── 17~21 原子写盘与 JSON（对应 _ref/core/fsio.py） ──
             RunCase("T19 WriteTextAtomic 覆盖写、无 .tmp 残留（fsio.py:17 atomic_write_text）", CaseAtomicText);
@@ -1041,6 +1042,92 @@ namespace WingetManagerWpf.SelfTest
             True(text.Contains("=== 环境准备 [1/2]") && text.Contains("=== 环境准备 [2/2]"),
                  "步骤编号收敛为 [1/2] 与 [2/2]");
             True(!text.Contains("[3/3]") && !text.Contains("[2/3]"), "旧的三步编号已彻底消失");
+        }
+
+        /// <summary>
+        /// T18c：TXT 清单 = **全部非可重装包一项不丢 + 分两区展示**。
+        /// 「建议手动安装」区在前（连续编号），「大概率不用手动装」区在后并按
+        /// 运行库 / 系统自带 / 驱动 / 清单已含 / 附属组件 分小组（只是移后，不是删除）。
+        /// 同时锁住：可重装包不出现、内部包键不外泄、CRLF 换行、分区内按名称排序。
+        /// </summary>
+        private static void CaseUninstallableTxtNoFilter()
+        {
+            var runtime = new Package
+            {
+                Name = "Microsoft Visual C++ Redistributable", PackageIdentifier = "VC.Redist",
+                Version = "2022", Reinstallable = false, IsDependency = true
+            };
+            var builtin = new Package
+            {
+                Name = "Windows Calculator", PackageIdentifier = @"msix\microsoft.windowscalculator_11__8wekyb3d8bbwe",
+                Version = "11.0", Reinstallable = false, IdKind = WingetManagerWpf.Models.IdKind.Msix
+            };
+            var driver = new Package
+            {
+                Name = "Realtek Audio Driver", PackageIdentifier = "Realtek.Audio",
+                Version = "1.0", Reinstallable = false
+            };
+            var registry = new Package
+            {
+                Name = "Some Utility", PackageIdentifier = @"arp\machine\x64\{GUID}",
+                Version = "3.2", Reinstallable = false, IdKind = WingetManagerWpf.Models.IdKind.Registry
+            };
+            var reinstallable = new Package
+            {
+                Name = "Google Chrome", PackageIdentifier = "Google.Chrome",
+                Version = "120", Reinstallable = true, Source = "winget"
+            };
+
+            var all = new List<Package> { driver, runtime, reinstallable, registry, builtin };
+            string txt = ExportProfiles.BuildUninstallableTxt(all);
+
+            // 全部 4 个非可重装包都在，一个都没被筛掉
+            True(txt.Contains("Microsoft Visual C++ Redistributable"), "运行库仍在 TXT 里（没被删）");
+            True(txt.Contains("Windows Calculator"), "系统自带仍在 TXT 里（没被删）");
+            True(txt.Contains("Realtek Audio Driver"), "驱动仍在 TXT 里（没被删）");
+            True(txt.Contains("Some Utility"), "无独立安装包的注册表项照列");
+            True(!txt.Contains("Google Chrome"), "可重装包不进 TXT");
+
+            // 总览与两区计数
+            True(txt.Contains("共 4 项：建议手动安装 1 项 · 大概率不用手动装 3 项"),
+                 "顶部总览：总数 + 两区计数");
+            True(txt.Contains("【建议手动安装】1 项"), "第一区标题带计数");
+            True(txt.Contains("【大概率不用手动装】3 项：运行库 1 · 系统自带 1 · 驱动 1"),
+                 "第二区标题带总类计数（DescribeReasons 口径）");
+
+            // 分区归属：主程序候选在前，系统/运行库/驱动在后
+            int manualPos = txt.IndexOf("【建议手动安装】", StringComparison.Ordinal);
+            int autoPos = txt.IndexOf("【大概率不用手动装】", StringComparison.Ordinal);
+            int utilityPos = txt.IndexOf("Some Utility", StringComparison.Ordinal);
+            int runtimePos = txt.IndexOf("Microsoft Visual C++", StringComparison.Ordinal);
+            True(manualPos > 0 && autoPos > manualPos, "第一区在第二区之前");
+            True(utilityPos > manualPos && utilityPos < autoPos, "Some Utility 落在「建议手动安装」区");
+            True(runtimePos > autoPos, "运行库落在「大概率不用手动装」区");
+
+            // 建议手动安装区：编号 + 版本 + 类型标签，不带打不出来的勾选框
+            True(txt.Contains("1. Some Utility  v3.2  [无独立安装包]"),
+                 "建议手动安装项带编号 + 版本 + 类型标签");
+            True(!txt.Contains("☐"), "纯文本里打不了勾，不输出 ☐ 勾选框");
+
+            // 第二区按原因分小组，顺序 = 运行库 → 系统自带 → 驱动
+            True(txt.Contains("── 运行库（1 项："), "运行库小组标题");
+            True(txt.Contains("── 系统自带（1 项："), "系统自带小组标题");
+            True(txt.Contains("── 驱动（1 项："), "驱动小组标题");
+            int builtinPos = txt.IndexOf("Windows Calculator", StringComparison.Ordinal);
+            True(runtimePos > autoPos && builtinPos > runtimePos, "小组顺序：运行库 → 系统自带");
+
+            // 版本
+            True(txt.Contains("v2022"), "逐项带版本");
+            True(txt.Contains("v11.0") && txt.Contains("v1.0"), "系统自带 / 驱动也带版本");
+
+            // 内部包键不外泄
+            True(!txt.Contains(@"arp\machine") && !txt.Contains("8wekyb3d8bbwe"), "系统内部包键不写进 TXT");
+
+            // 格式：CRLF、无 HTML 痕迹、连续编号
+            True(!HasLoneLf(txt), "全部 CRLF，无孤立 \\n");
+            True(!txt.Contains("<") && !txt.Contains("<!DOCTYPE"), "纯文本，无 HTML 标签");
+            True(txt.Contains("1. ") && txt.Contains("2. ") && txt.Contains("3. ") && txt.Contains("4. "),
+                 "编号跨两区连续（1..4）");
         }
 
         /// <summary>

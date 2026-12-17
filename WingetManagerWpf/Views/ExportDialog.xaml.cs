@@ -33,7 +33,7 @@ namespace WingetManagerWpf.Views
         /// <summary>文件清单行字号（8.5pt * 96 / 72）。</summary>
         private const double FileRowFontSize = 11.3;
 
-        /// <summary>文件清单里「清单文件 / 恢复脚本 / 待装页面」列的固定宽。</summary>
+        /// <summary>文件清单里「清单文件 / 恢复脚本 / 待装清单」列的固定宽。</summary>
         private const double FileKindColumnWidth = 66;
 
         /// <summary>
@@ -392,7 +392,7 @@ namespace WingetManagerWpf.Views
                 {
                     hasBat = true;
                 }
-                else if (string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase))
                 {
                     hasList = true;
                 }
@@ -522,7 +522,7 @@ namespace WingetManagerWpf.Views
                 return Strings.ExportKindScript;
             }
 
-            if (string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase))
             {
                 return Strings.ExportKindChecklist;
             }

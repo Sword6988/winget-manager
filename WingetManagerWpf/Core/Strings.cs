@@ -316,11 +316,11 @@ namespace WingetManagerWpf.Core
         public const string ExportHintNormal = "winget import 标准格式，重装系统后可直接恢复";
         public const string ExportHintOverwrite = "目标文件已存在，导出将覆盖它";
 
-        /// <summary>「 · 同目录另存「恢复-stem.bat」与「无法自动重装清单-stem.html」」。</summary>
+        /// <summary>「 · 同目录另存「恢复-stem.bat」与「无法自动重装清单-stem.txt」」。</summary>
         public static string ExportSameDirSuffix(string stem)
         {
             return " · 同目录另存「恢复-" + (stem ?? string.Empty) + ".bat」"
-                   + "与「无法自动重装清单-" + (stem ?? string.Empty) + ".html」";
+                   + "与「无法自动重装清单-" + (stem ?? string.Empty) + ".txt」";
         }
 
         /// <summary>「 · 含 N 个 msstore 包（恢复时可能需登录商店）」。</summary>
@@ -343,13 +343,13 @@ namespace WingetManagerWpf.Core
 
         public const string ExportKindManifest = "清单文件";
         public const string ExportKindScript = "恢复脚本";
-        public const string ExportKindChecklist = "待装页面";
+        public const string ExportKindChecklist = "待装清单";
 
         public const string ExportSuccessBatTip =
             "重装系统后不必记命令 —— 双击「恢复软件.bat」，它会自动执行 winget import 并逐包安装。";
 
         public const string ExportSuccessListTip =
-            "「无法自动重装清单.html」是那份软件的手动待办页：双击用浏览器打开，按分类逐个装、勾选自动记住进度。";
+            "「无法自动重装清单.txt」列出 winget 装不上的软件：双击用记事本打开，逐个手动安装。";
 
         public const string ExportOpenFolder = "导出后打开文件夹";
 
@@ -360,18 +360,19 @@ namespace WingetManagerWpf.Core
             "文件名里有 emoji 等 GBK 无法表示的字符，请改用中文/英文/数字后重试。";
 
         /// <summary>
-        /// 导出结果里的警告：导出文件名含 GBK 无法表示的字符，所以恢复脚本 / 待装页面都生成不了。
+        /// 导出结果里的警告：导出文件名含 GBK 无法表示的字符，所以恢复脚本生成不了
+        /// （apps.json 与 TXT 清单是 UTF-8，不受影响）。
         /// 用 <see cref="ExportGbkUnsupported"/> 做原因会被拼重（后者已经是一句完整的话），
         /// 所以这里单独一句，供 <c>ExportResult.Warnings</c> 直接展示。
         /// </summary>
         public const string ExportFilenameGbkInvalid =
-            "文件名含 GBK 无法表示的字符（emoji 等），恢复脚本与待装页面都无法生成";
+            "文件名含 GBK 无法表示的字符（emoji 等），恢复脚本无法生成";
 
         /// <summary>导出结果里的警告：恢复脚本没生成（清单本身是好的，只是少了「双击一键恢复」）。</summary>
         public const string ExportRestoreScriptMissing =
             "恢复脚本未生成，重装系统后需手动执行 winget import -i";
 
-        /// <summary>导出结果里的警告：待装页面没生成（清单与恢复脚本不受影响）。</summary>
+        /// <summary>导出结果里的警告：待装清单没生成（清单与恢复脚本不受影响）。</summary>
         public const string ExportUninstallListMissing =
             "无法自动重装清单未生成，重装时请自行记下那几个装不上的软件";
 

@@ -12,13 +12,14 @@ namespace WingetManagerWpf.Services
 {
     /// <summary>
     /// 清单生成：把勾选的软件包转成 winget 官方 import 格式，并生成「双击即恢复」的 bat
-    /// 与「无法自动重装清单」txt（逐行移植 <c>_ref/services/profiles.py</c>）。
+    /// 与「无法自动重装清单」txt。
     /// <para>
     /// 三种产物的编码**故意不同**（最容易被「统一成 UTF-8」的善意重构毁掉）：
     /// <list type="bullet">
     /// <item><c>apps.json</c>：UTF-8 **无 BOM** + 2 空格缩进 + 尾随换行；</item>
     /// <item><c>恢复-*.bat</c>：**GBK + CRLF**（cmd 代码页 936，UTF-8 会乱码）；</item>
-    /// <item><c>无法自动重装清单-*.html</c>：**UTF-8 无 BOM**（<c>meta charset</c> 声明编码）+ CRLF。</item>
+    /// <item><c>无法自动重装清单-*.txt</c>：**UTF-8 带 BOM + CRLF**
+    /// （Windows 记事本双击打开中文不乱码）。</item>
     /// </list>
     /// </para>
     /// </summary>
@@ -293,6 +294,129 @@ namespace WingetManagerWpf.Services
         }
 
         /// <summary>
+        /// 生成「无法自动重装软件清单」的纯文本（UTF-8 带 BOM + CRLF，给 Windows 记事本双击看）。
+        /// <para>
+        /// 设计原则：**一项都不丢，只分区展示**。全部非可重装包（<c>!Reinstallable</c>）都会
+        /// 出现在文件里；<see cref="SplitUninstallable"/> 的分类结果只用来决定「排在哪」：
+        /// <list type="bullet">
+        /// <item>第一区「建议手动安装」：<see cref="UninstallableSelection.Keep"/>，
+        /// 连续编号，是重装时真正要照着装的；</item>
+        /// <item>第二区「大概率不用手动装」：<see cref="UninstallableSelection.Hidden"/>，
+        /// 按运行库 / 系统自带 / 驱动 / 清单已含 / 附属组件分小组，每组带一句原因说明。
+        /// 它们只是被移到后面供核对，**不是被删掉**。</item>
+        /// </list>
+        /// </para>
+        /// 包键（<c>ARP\...</c> / <c>msix\...</c> 系统内部路径）不写进文件 —— 对人无意义，
+        /// 只会把清单撑乱（与 HTML 版一致）。
+        /// </summary>
+        public static string BuildUninstallableTxt(IEnumerable<Package> packages)
+        {
+            UninstallableSelection selection = SplitUninstallable(packages, packages);
+            List<Package> keep = selection.Keep;
+            keep.Sort(CompareUninstallable);
+
+            string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm", Inv);
+            int totalCount = keep.Count + selection.Hidden.Count;
+
+            var sb = new StringBuilder(8 * 1024);
+            sb.Append("无法自动重装软件清单\r\n");
+            sb.Append("导出时间：").Append(stamp).Append("\r\n");
+            sb.Append("共 ").Append(totalCount.ToString(Inv)).Append(" 项：建议手动安装 ")
+              .Append(keep.Count.ToString(Inv)).Append(" 项 · 大概率不用手动装 ")
+              .Append(selection.Hidden.Count.ToString(Inv)).Append(" 项\r\n");
+            sb.Append("以下软件在 winget / msstore 源中没有可用安装记录（未做任何筛选，全部列出）。\r\n");
+
+            // ── 第一区：建议手动安装 ──
+            sb.Append("\r\n");
+            sb.Append("════════════════════════════════════════\r\n");
+            sb.Append("【建议手动安装】").Append(keep.Count.ToString(Inv)).Append(" 项\r\n");
+            sb.Append("════════════════════════════════════════\r\n");
+
+            int index = 0;
+            if (keep.Count == 0)
+            {
+                sb.Append("（没有建议手动安装的项）\r\n");
+            }
+
+            for (int i = 0; i < keep.Count; i++)
+            {
+                index++;
+                sb.Append(index.ToString(Inv)).Append(". ");
+                AppendTxtItem(sb, keep[i], true);
+                sb.Append("\r\n");
+            }
+
+            // ── 第二区：大概率不用手动装（按原因分小组，只排序不删除） ──
+            if (selection.Hidden.Count > 0)
+            {
+                sb.Append("\r\n");
+                sb.Append("════════════════════════════════════════\r\n");
+                sb.Append("【大概率不用手动装】").Append(selection.Hidden.Count.ToString(Inv)).Append(" 项");
+                string summary = DescribeReasons(selection, true);
+                if (summary.Length > 0)
+                {
+                    sb.Append("：").Append(summary);
+                }
+                sb.Append("\r\n");
+                sb.Append("这些项通常不需要单独安装，列出来仅供核对、防止误判；确认确实需要再装。\r\n");
+                sb.Append("════════════════════════════════════════\r\n");
+
+                ExcludeReason[] order =
+                {
+                    ExcludeReason.Dependency, ExcludeReason.Builtin, ExcludeReason.Driver,
+                    ExcludeReason.Duplicate, ExcludeReason.Satellite
+                };
+
+                for (int r = 0; r < order.Length; r++)
+                {
+                    ExcludeReason reason = order[r];
+                    int count = selection.CountOf(reason);
+                    if (count == 0)
+                    {
+                        continue;
+                    }
+
+                    sb.Append("\r\n── ").Append(ReasonText(reason)).Append("（").Append(count.ToString(Inv))
+                      .Append(" 项：").Append(ReasonHint(reason)).Append("）──\r\n");
+
+                    for (int i = 0; i < selection.Hidden.Count; i++)
+                    {
+                        if (selection.Hidden[i].Reason != reason)
+                        {
+                            continue;
+                        }
+
+                        index++;
+                        sb.Append(index.ToString(Inv)).Append(". ");
+                        AppendTxtItem(sb, selection.Hidden[i].Package, false);
+                        sb.Append("\r\n");
+                    }
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>TXT 的一行条目：名称 [+ 版本] [+ 类型标签]（仅「建议手动安装」区带标签）。</summary>
+        private static void AppendTxtItem(StringBuilder sb, Package package, bool withTag)
+        {
+            sb.Append(DisplayName(package));
+            if (!string.IsNullOrEmpty(package.Version))
+            {
+                sb.Append("  v").Append(package.Version);
+            }
+
+            if (withTag)
+            {
+                string tag = UninstallableTag(package);
+                if (!string.IsNullOrEmpty(tag))
+                {
+                    sb.Append("  [").Append(tag).Append("]");
+                }
+            }
+        }
+
+        /// <summary>
         /// 页面渲染本体。与 <see cref="SplitUninstallable"/> 分开，是为了让 <see cref="WriteAll"/>
         /// 一次拆分就同时拿到「页面」和「正文条数」，不必为了报数把排除规则再跑一遍。
         /// </summary>
@@ -544,14 +668,14 @@ namespace WingetManagerWpf.Services
         }
 
         /// <summary>
-        /// 三产物落盘：apps.json → 恢复-&lt;stem&gt;.bat → 无法自动重装清单-&lt;stem&gt;.html。
+        /// 三产物落盘：apps.json → 恢复-&lt;stem&gt;.bat → 无法自动重装清单-&lt;stem&gt;.txt。
         /// <para>
         /// 失败策略：清单（json）失败向上抛（那是主产物，掩盖它等于骗用户「已经导出了」）；
-        /// bat / html 失败**不中断**（少一个辅助文件也比整次导出白做要好），但**绝不静默** ——
+        /// bat / txt 失败**不中断**（少一个辅助文件也比整次导出白做要好），但**绝不静默** ——
         /// <list type="bullet">
         /// <item>bat 失败：<see cref="ExportResult.RestoreScriptMissing"/> = true
         /// + 往 <see cref="ExportResult.Warnings"/> 加一条（调用方据此不再提示「双击 bat 一键恢复」）；</item>
-        /// <item>html 失败：只加 warning，不算 missing（清单与 bat 都还在，只是待装页面没了）；</item>
+        /// <item>txt 失败：只加 warning，不算 missing（清单与 bat 都还在，只是待装清单没了）；</item>
         /// <item>两条路径都照旧写日志，日志与界面提示同源。</item>
         /// </list>
         /// </para>
@@ -624,24 +748,24 @@ namespace WingetManagerWpf.Services
                 result.Warnings.Add(Strings.ExportRestoreScriptMissing + "：" + FailureReason(ex));
             }
 
-            // 3) 无法自动重装清单（单文件 HTML，UTF-8 无 BOM；一项都没有时跳过）
-            // 拆分时把 all 同时当「待筛列表」和「已知清单」传：可重装的那些用于判定重复识别，
-            // 页面上的条数因此是「真正需要手动装的」，而不是全部不可重装包的个数。
-            UninstallableSelection uninstallable = SplitUninstallable(all, all);
-            if (uninstallable.Keep.Count + uninstallable.Hidden.Count > 0)
+            // 3) 无法自动重装清单（纯文本 TXT，UTF-8 带 BOM + CRLF；一项都没有时跳过）
+            // 不筛选：all 里所有非可重装包全部列出（运行库 / 系统自带 / 驱动 / 清单已含 / 附属组件
+            // 一概保留），用户要的是「winget 装不上的都有谁」的完整名单。
+            int uninstallableCount = CountUninstallable(all);
+            if (uninstallableCount > 0)
             {
                 try
                 {
-                    string html = RenderUninstallableHtml(uninstallable);
-                    string htmlPath = Path.Combine(directory, "无法自动重装清单-" + stem + ".html");
-                    AtomicFile.WriteTextAtomic(htmlPath, html, AtomicFile.Utf8NoBom);
-                    result.Files.Add(htmlPath);
-                    result.UninstallableCount = uninstallable.Keep.Count;
+                    string txt = BuildUninstallableTxt(all);
+                    string txtPath = Path.Combine(directory, "无法自动重装清单-" + stem + ".txt");
+                    AtomicFile.WriteTextAtomic(txtPath, txt, AtomicFile.Utf8Bom);
+                    result.Files.Add(txtPath);
+                    result.UninstallableCount = uninstallableCount;
                 }
                 catch (Exception ex)
                 {
-                    // html 缺失不影响「一键恢复」，所以只提示不标记 missing ——
-                    // 但要如实说清楚「这份待装页面没了」，别让用户以为是自己没找到
+                    // txt 缺失不影响「一键恢复」，所以只提示不标记 missing ——
+                    // 但要如实说清楚「这份待装清单没了」，别让用户以为是自己没找到
                     Report(log, LogFail, Strings.LogUninstallListFailedPrefix + ex.Message);
                     result.Warnings.Add(Strings.ExportUninstallListMissing + "：" + FailureReason(ex));
                 }
@@ -929,6 +1053,23 @@ namespace WingetManagerWpf.Services
             return NameAliases.TryGetValue(normalized, out canonical) ? canonical : normalized;
         }
 
+        /// <summary>统计非可重装包数量（TXT 清单的条数，不做任何筛选）。</summary>
+        private static int CountUninstallable(IEnumerable<Package> packages)
+        {
+            int count = 0;
+            if (packages != null)
+            {
+                foreach (Package package in packages)
+                {
+                    if (package != null && !package.Reinstallable)
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+
         /// <summary>
         /// 把非可重装包拆成「该列在页面上的」与「自动排除的（带原因）」。
         /// <paramref name="allPackages"/> 传本次扫描的全部包：其中可重装的那些用来判定重复识别，
@@ -1205,6 +1346,26 @@ namespace WingetManagerWpf.Services
                     return "清单已含";
                 case ExcludeReason.Satellite:
                     return "附属组件";
+                default:
+                    return string.Empty;
+            }
+        }
+
+        /// <summary>原因的一句话解释（TXT 清单分组标题里给用户看，回答「为什么这项大概率不用装」）。</summary>
+        private static string ReasonHint(ExcludeReason reason)
+        {
+            switch (reason)
+            {
+                case ExcludeReason.Dependency:
+                    return "装软件时一般会自动带回来";
+                case ExcludeReason.Builtin:
+                    return "随 Windows 自带，或可在微软商店「库」里重新获取";
+                case ExcludeReason.Driver:
+                    return "交给厂商工具或 Windows Update 补更稳妥";
+                case ExcludeReason.Duplicate:
+                    return "恢复脚本 / apps.json 已经包含，会自动装回来";
+                case ExcludeReason.Satellite:
+                    return "主程序装好后通常会一并装好";
                 default:
                     return string.Empty;
             }
